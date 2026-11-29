@@ -263,6 +263,56 @@ function renderPaste(){
   ta.focus();
 }
 
+// ทำข้อความให้เป็น "บรรทัดละ 1 อย่าง" ก่อนแยก — รองรับข้อความที่บรรทัดหาย/ติดกันเป็นก้อน และ markdown
+function normalizeRecipeText(text){
+  text = text.replace(/\r\n?|[\u2028\u2029\u0085]/g, '\n').replace(/[\u00a0\u200b]/g, ' ')
+             .replace(/\*\*|__|`/g, '').replace(/^#{1,6}\s*/gm, '');
+  const HEAD = /(วัตถุดิบ(?:และส่วนผสม)?|ส่วนผสม|วิธีทำ|วิธีการทำ|ขั้นตอนการทำ|เคล็ดลับ)\s*[:：]?/g;
+  const AMT = /((?:\d[\d\-–\/\.,]*|[½¼¾])\s*[^\s\d()]+|ตามชอบ|เล็กน้อย|นิดหน่อย)((?:\s*\([^()]*\))?)\s+(?=\S)/g;
+  const out = [];
+  let mode = '';
+  for (let line of text.split('\n')) {
+    line = line.trim();
+    if (!line) continue;
+    // หัวข้อที่โผล่กลางบรรทัดยาว ๆ → ขึ้นบรรทัดใหม่
+    const parts = line.length > 80 ? line.replace(HEAD, '\n$1\n').split('\n') : [line];
+    for (let part of parts) {
+      part = part.trim();
+      if (!part) continue;
+      if (/^(วัตถุดิบ|ส่วนผสม|เครื่องปรุง|ingredients?)/i.test(part) && part.length < 40) { mode = 'ing'; out.push(part); continue; }
+      if (/^(วิธีทำ|วิธีการทำ|ขั้นตอน|how\s*to|directions?|method|instructions?)/i.test(part) && part.length < 60) { mode = 'step'; out.push(part); continue; }
+      if (mode === 'ing' && /\s[-•●▪*]\s/.test(part)) { out.push(...part.split(/\s[-•●▪*]\s/)); continue; }
+      if (mode === 'ing' && part.length > 50 && (part.match(AMT) || []).length > 1) {
+        out.push(...part.replace(AMT, '$1$2\n').split('\n')); continue;
+      }
+      if (mode === 'step') { out.push(...splitSteps(part)); continue; }
+      out.push(part);
+    }
+  }
+  return out;
+}
+
+// "เตรียม: ... อบครั้งที่ 1 (ทำให้สุก): ..." → แยกเป็นขั้น ๆ
+function splitSteps(line){
+  line = line.replace(/\s+(?=(?:\d{1,2}[\.\)]|ขั้นตอนที่\s*\d+)\s)/g, '\n');
+  const MINOR = /^(\(.*\)\S*|\d+|ๆ)$/;
+  const res = [];
+  for (const seg of line.split('\n')) {
+    let cur = [];
+    for (const t of seg.match(/\([^()]*\)\S*|\S+/g) || []) {
+      if (/[^\d\s][:：]$/.test(t) && cur.some(x => /[:：]/.test(x))) {
+        // ย้อนหาจุดเริ่มหัวข้อ: ข้ามวงเล็บ/ตัวเลข/ๆ แล้วเอาคำหลักอีก 1 คำ
+        let j = cur.length;
+        if (MINOR.test(t.slice(0, -1))) { while (j > 0 && MINOR.test(cur[j - 1])) j--; if (j > 0) j--; }
+        if (j > 0) { res.push(cur.slice(0, j).join(' ')); cur = cur.slice(j); }
+      }
+      cur.push(t);
+    }
+    if (cur.length) res.push(cur.join(' '));
+  }
+  return res;
+}
+
 function parseRecipe(text){
   const LEAD = /^[\s\p{Extended_Pictographic}️‍•·●○▪■□◆◇►▶➤➡→✓✔☑\-\*–—_~#>]+/u;
   const strip = l => l.replace(LEAD, '').trim();
@@ -275,7 +325,7 @@ function parseRecipe(text){
   const emo = [...text.matchAll(/\p{Extended_Pictographic}️?(?:‍\p{Extended_Pictographic}️?)*/gu)]
     .map(m => m[0]).filter(e => !/[\u{1F466}-\u{1F469}\u{1F9D1}✅✔☑⭐\u{1F449}➡\u{1F538}\u{1F539}\u{1F525}✨❤\u{1F4CC}\u{1F4DD}]/u.test(e));
 
-  for (const raw of text.split(/\r?\n/)) {
+  for (const raw of normalizeRecipeText(text)) {
     let l = strip(raw);
     if (!l) continue;
     const head = l.replace(/[:：]\s*$/, '');
@@ -295,8 +345,11 @@ function parseRecipe(text){
       const c = l.match(/^(.+?)\s*[:：]\s*(.*)$/);
       if (c) { name = c[1]; amount = c[2]; }
       else { const m = l.match(/^(.+?)\s+((?:\d|½|¼|¾|ครึ่ง|หนึ่ง|สอง|สาม)[\d\/\.,\s]*\s*\S+.*|ตามชอบ.*|เล็กน้อย.*|นิดหน่อย.*)$/); if (m) { name = m[1]; amount = m[2]; } }
-      const p = (amount || name).match(/^(.*?)\s*\((.+)\)\s*$/);
-      if (p) { if (amount) { amount = p[1]; } else { name = p[1]; } note = p[2]; }
+      const notes = [];
+      const pull = s => s.replace(/\s*\(([^()]+)\)\s*/g, (_, x) => { notes.push(x.trim()); return ' '; }).trim();
+      name = pull(name); amount = pull(amount);
+      if (!name && amount) { name = amount; amount = ''; }
+      note = notes.join(', ');
       const ing = { name: name.trim(), amount: amount.trim() };
       if (note) ing.note = note.trim();
       r.ingredients.push(ing); continue;
