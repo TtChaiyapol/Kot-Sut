@@ -64,6 +64,7 @@
   .inbox-item{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-bottom:10px}
   .inbox-item .snip{color:var(--muted);font-size:.88rem;white-space:pre-line;max-height:4.8em;overflow:hidden;margin:4px 0 8px}
   .inbox-item .actions{margin-top:0}
+  .btn-like{display:inline-block;border-radius:10px;padding:9px 14px;cursor:pointer;background:var(--accent-soft);color:var(--accent);font-weight:600;margin:0}
 </style>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#e2683c">
@@ -182,7 +183,7 @@ function route(){
   if (!h) return renderHome();
   if (h === 'login') return db ? renderLogin() : go('');
   if ((h === 'new' || h === 'paste' || h === 'inbox' || h.startsWith('edit/') || h.startsWith('tidy/')) && !canEdit()) { toast('กรุณาเข้าสู่ระบบก่อนนะคะ'); return go('login'); }
-  if (h === 'paste') return renderPaste();
+  if (h === 'paste') { window._pasteCtx = null; return renderPaste(); }
   if (h === 'inbox') return renderInbox();
   if (h.startsWith('tidy/')) return renderTidy(h.slice(5));
   if (h === 'new') return renderForm(window._draft || null);
@@ -257,22 +258,130 @@ function renderDetail(r){
 
 // ---------- วางสูตรทั้งก้อน → แยกอัตโนมัติ ----------
 function renderPaste(){
+  const ctx = window._pasteCtx || {};
   $('#app').innerHTML = `
   <div class="detail">
     <button class="ghost" onclick="go('')">← ยกเลิก</button>
     <h1>📋 วางสูตร</h1>
     <p class="hint">ก๊อปสูตรจากเฟส/เว็บมาวางทั้งก้อนได้เลย ระบบจะแยก ชื่อเมนู / วัตถุดิบ / วิธีทำ ให้ แล้วค่อยตรวจก่อนบันทึก</p>
-    <textarea id="raw" rows="16" placeholder="วางตรงนี้ (Ctrl+V)..."></textarea>
+    <div class="actions" style="margin:0 0 10px">
+      <label class="btn-like">🔍 อ่านจากรูป<input type="file" id="imgs" accept="image/*" multiple hidden></label>
+      <span class="hint" id="ocrMsg">แคปรูปสูตร (หลายรูปได้) ระบบจะอ่านตัวหนังสือให้ ฟรี ทำงานในเครื่อง</span>
+    </div>
+    ${ctx.source ? `<p class="hint">🔗 จาก: <a href="${esc(ctx.source)}" target="_blank" rel="noopener">${esc(ctx.source)}</a></p>` : ''}
+    <textarea id="raw" rows="16" placeholder="วางข้อความหรือรูปตรงนี้ (Ctrl+V)...">${esc(ctx.raw || '')}</textarea>
     <div class="actions"><button class="primary" id="parseBtn">✨ แยกสูตร</button></div>
   </div>`;
+  $('#imgs').onchange = e => { ocrInto(ta, [...e.target.files]); e.target.value = ''; };
   const ta = $('#raw'), run = () => {
     if (!ta.value.trim()) return toast('ยังไม่ได้วางสูตรเลยค่ะ');
-    window._draft = parseRecipe(ta.value);
-    renderForm(window._draft); window._draft = null;
+    const d = parseRecipe(ta.value);
+    if (ctx._draftId) { d.source = ctx.source; d._draftId = ctx._draftId; if (d.title === 'สูตรใหม่') d.title = ''; }
+    window._pasteCtx = null;
+    renderForm(d);
     toast('แยกให้แล้ว ✨ ตรวจแล้วกดบันทึกได้เลย');
   };
   $('#parseBtn').onclick = run;
-  ta.addEventListener('paste', () => setTimeout(run, 50));
+  ta.addEventListener('paste', e => {
+    const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
+    if (files.length) { e.preventDefault(); return ocrInto(ta, files); }
+    if (!ctx._draftId) setTimeout(run, 50);
+  });
+  ta.focus();
+}
+
+// ---------- 🔍 อ่านจากรูป (Tesseract.js ฟรี ทำงานในเบราว์เซอร์ ไม่ส่งรูปไปไหน) ----------
+let ocrWorker = null;
+function loadScript(src){ return new Promise((ok, no) => document.head.appendChild(Object.assign(document.createElement('script'), { src, onload: ok, onerror: no }))); }
+async function getOcr(msg){
+  if (ocrWorker) return ocrWorker;
+  msg('กำลังโหลดตัวอ่านภาษาไทย (ครั้งแรกประมาณ 3 MB)...');
+  if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+  ocrWorker = await Tesseract.createWorker('tha', 1, { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/tha/4.0.0_best_int' });
+  await ocrWorker.setParameters({ tessedit_pageseg_mode: '11', preserve_interword_spaces: '1' });
+  return ocrWorker;
+}
+// เก็บเฉพาะตัวหนังสือสีเข้มบนป้ายขาว: สีเข้ม+ไม่ฉูดฉาด → ดำ ที่เหลือ → ขาว
+async function prepImage(file){
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
+  const x = c.getContext('2d'); x.drawImage(bmp, 0, 0, c.width, c.height);
+  const W = c.width, H = c.height, d = x.getImageData(0, 0, W, H), a = d.data;
+  const dark = new Uint8Array(W * H), white = new Uint8Array(W * H);
+  for (let i = 0, p = 0; p < W * H; i += 4, p++) {
+    const v = (a[i] + a[i+1] + a[i+2]) / 3, sat = Math.max(a[i], a[i+1], a[i+2]) - Math.min(a[i], a[i+1], a[i+2]);
+    dark[p] = v < 90 && sat < 40; white[p] = v > 215 && sat < 30;
+  }
+  // หา "ป้ายขาว" (กลุ่มพิกเซลขาวที่เป็นสี่เหลี่ยมทึบ) แล้วเก็บตัวหนังสือเฉพาะในป้าย — ส่วนอื่นของรูปทิ้งหมด
+  const K = 4, sw = Math.ceil(W / K), sh = Math.ceil(H / K), m = new Uint8Array(sw * sh), seen = new Uint8Array(sw * sh);
+  for (let y = 0; y < sh; y++) for (let x2 = 0; x2 < sw; x2++) {
+    let w = 0, n = 0;
+    for (let yy = y * K; yy < Math.min(H, y * K + K); yy++) for (let xx = x2 * K; xx < Math.min(W, x2 * K + K); xx++) { n++; w += white[yy * W + xx]; }
+    m[y * sw + x2] = w > n / 2;
+  }
+  const keep = new Uint8Array(W * H), stack = [];
+  for (let st = 0; st < sw * sh; st++) {
+    if (!m[st] || seen[st]) continue;
+    let x0 = sw, y0 = sh, x1 = 0, y1 = 0, cnt = 0, wc = 0; const comp = [];
+    stack.push(st); seen[st] = 1;
+    while (stack.length) {
+      const q = stack.pop(), qx = q % sw, qy = (q - qx) / sw; comp.push(q); cnt++;
+      if (qx < x0) x0 = qx; if (qx > x1) x1 = qx; if (qy < y0) y0 = qy; if (qy > y1) y1 = qy;
+      for (const nb of [q - 1, q + 1, q - sw, q + sw]) if (nb >= 0 && nb < sw * sh && Math.abs((nb % sw) - qx) <= 1 && m[nb] && !seen[nb]) { seen[nb] = 1; stack.push(nb); }
+    }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (bw < 10 || bh < 4 || bw < bh || cnt / (bw * bh) < 0.5) continue;
+    for (let yy = y0 * K; yy < Math.min(H, (y1 + 1) * K); yy++) for (let xx = x0 * K; xx < Math.min(W, (x1 + 1) * K); xx++) keep[yy * W + xx] = 1;
+  }
+  for (let i = 0, p = 0; p < W * H; i += 4, p++) a[i] = a[i+1] = a[i+2] = (keep[p] && dark[p]) ? 0 : 255;
+  x.putImageData(d, 0, 0);
+  return c;
+}
+function fixOcr(t){
+  return t.replace(/\u0E4D\u0E32/g, '\u0E33').replace(/([\u0E01-\u0E4E])(\d)/g, '$1 $2').replace(/(\d)([\u0E01-\u0E2E])/g, '$1 $2')
+          .replace(/[|“”"'`]/g, '').replace(/ซ้อน(ชา|โต๊ะ)/g, 'ช้อน$1').replace(/\s*[^\s\u0E00-\u0E7F\d]{0,2}[%½]\s*(?=ช้อน|ถ้วย)/g, ' ½ ')
+          .replace(/(\d)\s*\.\s*(?=\S)/, '$1. ').replace(/\s+/g, ' ').trim();
+}
+async function ocrImage(file){
+  const w = await getOcr(() => {});
+  let { data } = await w.recognize(await prepImage(file));
+  if (!data.lines.some(l => l.confidence >= 55)) data = (await w.recognize(file)).data;   // ไม่มีป้ายขาว (เช่น โหมดมืด) → อ่านรูปตรง ๆ
+  let lines = data.lines.filter(l => l.confidence >= 55).map(l => ({ t: fixOcr(l.text), b: l.bbox }))
+    .filter(l => { const th = (l.t.match(/[฀-๿]/g) || []).length; return th >= 2 && th >= l.t.replace(/[\s\d.,/½-]/g, '').length * 0.6; });
+  // ป้ายที่ตัวเลขกับหน่วยถูกตัดคนละบรรทัด เช่น "เส้นอูด้ง 200" + "กรัม" → ต่อกัน
+  const UNIT = /^(กรัม|กิโลกรัม|มล\.?|ลิตร|ช้อน\S*|ถ้วย|ฟอง|หัว|ลูก|ใบ|ต้น|กล่อง\S*|ซอง|แผ่น|ชิ้น|ขีด)$/;
+  for (const u of lines.filter(l => UNIT.test(l.t))) {
+    const h = u.b.y1 - u.b.y0;
+    const host = lines.filter(l => l !== u && /\d$/.test(l.t) && Math.abs(l.b.y0 - u.b.y0) < h && l.b.x1 <= u.b.x0 + h)
+      .sort((p, q) => (u.b.x0 - p.b.x1) - (u.b.x0 - q.b.x1))[0];
+    if (host) { host.t += ' ' + u.t; u.t = ''; }
+  }
+  return lines.map(l => l.t).filter(Boolean);
+}
+async function ocrInto(ta, files){
+  const msgEl = $('#ocrMsg'), msg = m => { if (msgEl) msgEl.textContent = m; };
+  if (!files.length) return;
+  const ing = [], steps = [], other = [];
+  try {
+    await getOcr(msg);
+    for (let i = 0; i < files.length; i++) {
+      msg(`กำลังอ่านรูป ${i + 1}/${files.length}...`);
+      const got = await ocrImage(files[i]);
+      // รูปที่มีหัวข้อ วัตถุดิบ/วิธีทำ อยู่แล้ว (เช่น แคปโพสต์) → ใช้ตามลำดับเดิม
+      if (got.some(l => /^(วัตถุดิบ|ส่วนผสม|วิธีทำ|วิธีการทำ|ขั้นตอน)/.test(l))) { other.push(...got); continue; }
+      for (const l of got) {
+        if (/^\d{1,2}\s*[.)]/.test(l)) steps.push(l);
+        else if (l.length <= 30) ing.push(l);
+        else other.push(l);
+      }
+    }
+  } catch (e) { msg('อ่านรูปไม่สำเร็จ: ' + (e.message || e)); return; }
+  steps.sort((a, b) => parseInt(a) - parseInt(b));
+  const add = [other.join('\n'), ing.length ? 'วัตถุดิบ\n' + ing.join('\n') : '', steps.length ? 'วิธีทำ\n' + steps.join('\n') : ''].filter(Boolean).join('\n');
+  if (!add) return msg('ไม่เจอตัวหนังสือในรูปเลยค่ะ ลองรูปที่ชัดขึ้นนะคะ');
+  ta.value = (ta.value.trim() ? ta.value.trim() + '\n' : '') + add;
+  msg(`อ่านได้ ${ing.length + steps.length + other.length} บรรทัด ✨ ตรวจคำผิดนิดนึง แล้วกด แยกสูตร`);
   ta.focus();
 }
 
@@ -357,7 +466,8 @@ function parseRecipe(text){
       let name = l, amount = '', note = '';
       const c = l.match(/^(.+?)\s*[:：]\s*(.*)$/);
       if (c) { name = c[1]; amount = c[2]; }
-      else { const m = l.match(/^(.+?)\s+((?:\d|½|¼|¾|ครึ่ง|หนึ่ง|สอง|สาม)[\d\/\.,\s]*\s*\S+.*|ตามชอบ.*|เล็กน้อย.*|นิดหน่อย.*)$/); if (m) { name = m[1]; amount = m[2]; } }
+      else { const m = l.match(/^(.+?)\s+((?:\d|½|¼|¾|ครึ่ง|หนึ่ง|สอง|สาม)[\d\/\.,\s]*\s*\S+.*|ตามชอบ.*|เล็กน้อย.*|นิดหน่อย.*)$/); if (m) { name = m[1]; amount = m[2]; }
+        else { const t = l.match(/^(.+?)(ตามชอบ|เล็กน้อย|นิดหน่อย)$/); if (t) { name = t[1]; amount = t[2]; } } }
       const notes = [];
       const pull = s => s.replace(/\s*\(([^()]+)\)\s*/g, (_, x) => { notes.push(x.trim()); return ' '; }).trim();
       name = pull(name); amount = pull(amount);
@@ -528,11 +638,15 @@ function renderInbox(){
 function renderTidy(id){
   const d = getRecipe(id);
   if (!d) return go('inbox');
-  const r = d.raw ? parseRecipe(d.raw) : { id:'', title:'', emoji:'🍽️', tags:[], time:'', servings:'', ingredients:[], steps:[], tip:'' };
-  if (r.title === 'สูตรใหม่') r.title = '';
-  r.source = d.source; r._draftId = d.id;
-  renderForm(r);
-  if (safeUrl(d.source) && !d.raw) toast('เปิดลิงก์ดูสูตร แล้วก๊อปมาใส่ได้เลยค่ะ');
+  if (d.raw) {   // มีข้อความอยู่แล้ว → แยกเป็นฟอร์มให้เลย
+    const r = parseRecipe(d.raw);
+    if (r.title === 'สูตรใหม่') r.title = '';
+    r.source = d.source; r._draftId = d.id;
+    return renderForm(r);
+  }
+  window._pasteCtx = { source: d.source || '', _draftId: d.id };   // มีแต่ลิงก์ → ไปหน้าวาง/อ่านจากรูป
+  renderPaste();
+  toast('เปิดลิงก์ แคปรูปสูตร แล้วกด 🔍 อ่านจากรูป ได้เลยค่ะ');
 }
 async function dropDraft(id){
   if (!confirm('ลบรายการนี้ใช่ไหม?')) return;
