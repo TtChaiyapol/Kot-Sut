@@ -67,7 +67,8 @@
   <div class="bar">
     <div class="logo" onclick="go('')">🍳 สมุดสูตรอาหาร</div>
     <input class="search" id="q" placeholder="ค้นหาเมนู / วัตถุดิบ..." oninput="renderList()">
-    <button class="primary" onclick="go('new')">+ เพิ่มสูตร</button>
+    <button class="primary" onclick="go('paste')">📋 วางสูตร</button>
+    <button onclick="go('new')">+ กรอกเอง</button>
     <span id="auth"></span>
     <button class="ghost" onclick="exportJs()" title="ดาวน์โหลด recipes.js (สำรองข้อมูล)">⬇ Export</button>
   </div>
@@ -171,8 +172,9 @@ function route(){
   renderAuth();
   if (!h) return renderHome();
   if (h === 'login') return db ? renderLogin() : go('');
-  if ((h === 'new' || h.startsWith('edit/')) && !canEdit()) { toast('กรุณาเข้าสู่ระบบก่อนนะคะ'); return go('login'); }
-  if (h === 'new') return renderForm();
+  if ((h === 'new' || h === 'paste' || h.startsWith('edit/')) && !canEdit()) { toast('กรุณาเข้าสู่ระบบก่อนนะคะ'); return go('login'); }
+  if (h === 'paste') return renderPaste();
+  if (h === 'new') return renderForm(window._draft || null);
   if (h.startsWith('edit/')) return renderForm(getRecipe(h.slice(5)));
   renderDetail(getRecipe(h));
 }
@@ -240,8 +242,96 @@ function renderDetail(r){
   </div>`;
 }
 
+// ---------- วางสูตรทั้งก้อน → แยกอัตโนมัติ ----------
+function renderPaste(){
+  $('#app').innerHTML = `
+  <div class="detail">
+    <button class="ghost" onclick="go('')">← ยกเลิก</button>
+    <h1>📋 วางสูตร</h1>
+    <p class="hint">ก๊อปสูตรจากเฟส/เว็บมาวางทั้งก้อนได้เลย ระบบจะแยก ชื่อเมนู / วัตถุดิบ / วิธีทำ ให้ แล้วค่อยตรวจก่อนบันทึก</p>
+    <textarea id="raw" rows="16" placeholder="วางตรงนี้ (Ctrl+V)..."></textarea>
+    <div class="actions"><button class="primary" id="parseBtn">✨ แยกสูตร</button></div>
+  </div>`;
+  const ta = $('#raw'), run = () => {
+    if (!ta.value.trim()) return toast('ยังไม่ได้วางสูตรเลยค่ะ');
+    window._draft = parseRecipe(ta.value);
+    renderForm(window._draft); window._draft = null;
+    toast('แยกให้แล้ว ✨ ตรวจแล้วกดบันทึกได้เลย');
+  };
+  $('#parseBtn').onclick = run;
+  ta.addEventListener('paste', () => setTimeout(run, 50));
+  ta.focus();
+}
+
+function parseRecipe(text){
+  const LEAD = /^[\s\p{Extended_Pictographic}️‍•·●○▪■□◆◇►▶➤➡→✓✔☑\-\*–—_~#>]+/u;
+  const strip = l => l.replace(LEAD, '').trim();
+  const ING = /^(วัตถุดิบ|ส่วนผสม|เครื่องปรุง|ingredients?)/i;
+  const STEP = /^(วิธีทำ|วิธีการทำ|ขั้นตอน|how\s*to|directions?|method|instructions?)/i;
+  const TIP = /^(เคล็ดลับ|ทิป|tips?|หมายเหตุ|note)/i;
+  const r = { id:'', title:'', emoji:'', tags:[], time:'', servings:'', ingredients:[], steps:[], tip:'' };
+  const tips = [];
+  let mode = 'pre', pendingTitle = '';
+  const emo = [...text.matchAll(/\p{Extended_Pictographic}️?(?:‍\p{Extended_Pictographic}️?)*/gu)]
+    .map(m => m[0]).filter(e => !/[\u{1F466}-\u{1F469}\u{1F9D1}✅✔☑⭐\u{1F449}➡\u{1F538}\u{1F539}\u{1F525}✨❤\u{1F4CC}\u{1F4DD}]/u.test(e));
+
+  for (const raw of text.split(/\r?\n/)) {
+    let l = strip(raw);
+    if (!l) continue;
+    const head = l.replace(/[:：]\s*$/, '');
+    if (ING.test(head) && head.length < 40) { mode = 'ing'; const rest = l.split(/[:：]/)[1]; if (rest && rest.trim()) l = rest.trim(); else continue; }
+    else if (STEP.test(head) && head.length < 60) { mode = 'step'; continue; }
+    else if (TIP.test(head) && head.length < 40) { mode = 'tip'; const rest = l.split(/[:：]/).slice(1).join(':').trim(); if (rest) tips.push(rest); continue; }
+
+    const serv = l.match(/(?:สำหรับ|เสิร์ฟ|ปริมาณ)\s*(\d+\s*[-–]?\s*\d*\s*(?:ที่|คน|จาน))/);
+    if (serv && !r.servings) r.servings = serv[1].replace(/\s+/g,' ');
+
+    if (mode === 'pre') { if (!r.title) r.title = l.replace(/[:：]\s*$/, ''); else tips.push(l); continue; }
+    if (mode === 'tip') { tips.push(l); continue; }
+
+    if (mode === 'ing') {
+      l = l.replace(/^\d+[\.\)]\s*/, '');
+      let name = l, amount = '', note = '';
+      const c = l.match(/^(.+?)\s*[:：]\s*(.*)$/);
+      if (c) { name = c[1]; amount = c[2]; }
+      else { const m = l.match(/^(.+?)\s+((?:\d|½|¼|¾|ครึ่ง|หนึ่ง|สอง|สาม)[\d\/\.,\s]*\s*\S+.*|ตามชอบ.*|เล็กน้อย.*|นิดหน่อย.*)$/); if (m) { name = m[1]; amount = m[2]; } }
+      const p = (amount || name).match(/^(.*?)\s*\((.+)\)\s*$/);
+      if (p) { if (amount) { amount = p[1]; } else { name = p[1]; } note = p[2]; }
+      const ing = { name: name.trim(), amount: amount.trim() };
+      if (note) ing.note = note.trim();
+      r.ingredients.push(ing); continue;
+    }
+
+    // step
+    l = l.replace(/^(?:ขั้นตอนที่|step)\s*\d+\s*[:：.\)]?\s*/i, '').replace(/^\d+[\.\)]\s*/, '');
+    if (/[:：]\s*$/.test(l)) { pendingTitle = l.replace(/[:：]\s*$/, ''); continue; }
+    let title = '', body = l;
+    const c = l.match(/^(.{1,40}?)\s*[:：]\s*(.+)$/);
+    if (c) { title = c[1]; body = c[2]; }
+    if (pendingTitle) { title = title ? pendingTitle + ' – ' + title : pendingTitle; pendingTitle = ''; }
+    const step = { title, text: body };
+    const t = body.match(/(\d+)\s*นาที/g);
+    if (t) step.timer = parseInt(t[t.length - 1]);
+    r.steps.push(step);
+  }
+  if (pendingTitle) r.steps.push({ title: pendingTitle, text: '' });
+
+  // ไม่เจอหัวข้อเลย → บรรทัดแรกเป็นชื่อ ที่เหลือเป็นวิธีทำ
+  if (!r.ingredients.length && !r.steps.length && tips.length) {
+    r.steps = tips.splice(0).map(t => ({ title:'', text:t }));
+  }
+  r.title = r.title || 'สูตรใหม่';
+  r.emoji = emo[0] || '🍽️';
+  r.tip = tips.join(' ');
+  const total = r.steps.reduce((s, x) => s + (x.timer || 0), 0);
+  if (total) r.time = `~${total + 10} นาที`;
+  for (const k of ['หม้อทอดไร้น้ำมัน','ไมโครเวฟ','เตาอบ','นึ่ง','คลีน','คีโต','มังสวิรัติ','ของหวาน','เครื่องดื่ม'])
+    if (text.includes(k)) r.tags.push(k);
+  return r;
+}
+
 function renderForm(r){
-  const isNew = !r;
+  const isNew = !r || !r.id;
   r = r || { id:'', title:'', emoji:'🍽️', tags:[], time:'', servings:'', ingredients:[{name:'',amount:'',note:''}], steps:[{title:'',text:''}], tip:'' };
   const ingText = (r.ingredients||[]).map(i => [i.name, i.amount, i.note].filter((x,k)=>x||k<2).join(' | ')).join('\n');
   const stepText = (r.steps||[]).map(s => (s.title ? s.title + ': ' : '') + s.text + (s.timer ? ` [${s.timer}]` : '')).join('\n');
