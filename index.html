@@ -60,14 +60,22 @@
   .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:99px;font-size:.9rem;opacity:0;transition:.3s;pointer-events:none}
   .toast.show{opacity:1}
   @media print{header,.actions,.timer button{display:none}.detail{border:0}}
+  .inbox-banner{display:flex;align-items:center;gap:10px;background:var(--accent-soft);border-radius:var(--radius);padding:12px 16px;margin-bottom:16px;cursor:pointer;font-weight:600;color:var(--accent)}
+  .inbox-item{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-bottom:10px}
+  .inbox-item .snip{color:var(--muted);font-size:.88rem;white-space:pre-line;max-height:4.8em;overflow:hidden;margin:4px 0 8px}
+  .inbox-item .actions{margin-top:0}
 </style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#e2683c">
+<link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
 <header>
   <div class="bar">
     <div class="logo" onclick="go('')">🍳 สมุดสูตรอาหาร</div>
     <input class="search" id="q" placeholder="ค้นหาเมนู / วัตถุดิบ..." oninput="renderList()">
-    <button class="primary" onclick="go('paste')">📋 วางสูตร</button>
+    <button class="primary" onclick="quickCapture()" title="ก๊อปข้อความ/ลิงก์สูตรไว้ แล้วกดปุ่มนี้ เก็บทันที">📥 เก็บด่วน</button>
+    <button onclick="go('paste')">📋 วางสูตร</button>
     <button onclick="go('new')">+ กรอกเอง</button>
     <span id="auth"></span>
     <button class="ghost" onclick="exportJs()" title="ดาวน์โหลด recipes.js (สำรองข้อมูล)">⬇ Export</button>
@@ -134,7 +142,8 @@ async function seedDb(){
   if (error) return toast('นำเข้าไม่ได้: ' + error.message);
   await reload(); toast('นำเข้าสูตรตั้งต้นแล้ว ✨'); route();
 }
-const allRecipes = () => cache;
+const allRecipes = () => cache.filter(r => !r.draft);
+const drafts = () => cache.filter(r => r.draft);
 const getRecipe = id => cache.find(r => r.id === id);
 
 // ---------- auth (เฉพาะโหมด DB: ดูได้ทุกคน แก้ได้เฉพาะคนล็อกอิน) ----------
@@ -172,8 +181,10 @@ function route(){
   renderAuth();
   if (!h) return renderHome();
   if (h === 'login') return db ? renderLogin() : go('');
-  if ((h === 'new' || h === 'paste' || h.startsWith('edit/')) && !canEdit()) { toast('กรุณาเข้าสู่ระบบก่อนนะคะ'); return go('login'); }
+  if ((h === 'new' || h === 'paste' || h === 'inbox' || h.startsWith('edit/') || h.startsWith('tidy/')) && !canEdit()) { toast('กรุณาเข้าสู่ระบบก่อนนะคะ'); return go('login'); }
   if (h === 'paste') return renderPaste();
+  if (h === 'inbox') return renderInbox();
+  if (h.startsWith('tidy/')) return renderTidy(h.slice(5));
   if (h === 'new') return renderForm(window._draft || null);
   if (h.startsWith('edit/')) return renderForm(getRecipe(h.slice(5)));
   renderDetail(getRecipe(h));
@@ -183,6 +194,7 @@ function route(){
 function renderHome(){
   const tags = [...new Set(allRecipes().flatMap(r => r.tags || []))];
   $('#app').innerHTML = `
+    ${canEdit() && drafts().length ? `<div class="inbox-banner" onclick="go('inbox')">📥 มี ${drafts().length} สูตรที่เก็บไว้ รอจัด <span style="margin-left:auto">→</span></div>` : ''}
     <div class="tags">${tags.map(t => `<span class="tag ${t===activeTag?'on':''}" data-t="${esc(t)}">${esc(t)}</span>`).join('')}</div>
     <div class="grid" id="grid"></div>
     ${db && user && !cache.length && (window.RECIPES||[]).length ? `<div class="empty">DB ยังว่างอยู่ <br><button class="primary" onclick="seedDb()">นำเข้าสูตรจาก recipes.js</button></div>` : ''}
@@ -231,6 +243,7 @@ function renderDetail(r){
           </li>`).join('')}
         </ol>
         ${r.tip ? `<div class="tip">💡 ${esc(r.tip)}</div>` : ''}
+        ${safeUrl(r.source) ? `<p class="hint">🔗 ที่มา: <a href="${esc(safeUrl(r.source))}" target="_blank" rel="noopener">${esc(r.source)}</a></p>` : ''}
       </section>
     </div>
     <div class="actions">
@@ -433,11 +446,107 @@ function renderForm(r){
       }),
       tip: v('tip')
     };
+    if (r.source) rec.source = r.source;
     const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
     const ok = await saveRecipe(rec); btn.disabled = false;
     if (!ok) return;
+    if (r._draftId) await removeRecipe(r._draftId);
     await reload(); toast('บันทึกแล้ว ✨'); go(rec.id);
   };
+}
+
+// ---------- 📥 เก็บไว้ก่อน: เจอสูตรตอนเลื่อนฟีด → เก็บทันที ค่อยจัดทีหลัง ----------
+const PENDING_KEY = 'recipe-book-pending-v1';
+const URL_RE = /https?:\/\/[^\s<>"']+/i;
+function safeUrl(u){ return /^https?:\/\//i.test(u || '') ? u : ''; }
+function guessTitle(raw, url){
+  for (let l of raw.split('\n')) {
+    l = l.replace(/[\p{Extended_Pictographic}️‍•·●*#\-–—_~>]+/gu, ' ').replace(URL_RE, '').replace(/\s+/g, ' ').trim();
+    if (l.length >= 3 && !/^(วัตถุดิบ|ส่วนผสม|เครื่องปรุง|วิธีทำ|ขั้นตอน)/.test(l)) return l.length > 50 ? l.slice(0, 50) + '…' : l;
+  }
+  if (url) { try { return 'ลิงก์จาก ' + new URL(url).hostname.replace(/^(www|m)\./, ''); } catch {} }
+  return 'สูตรที่เก็บไว้';
+}
+function readPending(){ try { return JSON.parse(localStorage.getItem(PENDING_KEY)) || []; } catch { return []; } }
+function writePending(a){ try { localStorage.setItem(PENDING_KEY, JSON.stringify(a)); } catch {} }
+async function stash(raw, url = ''){
+  raw = String(raw || '').replace(/\r\n?/g, '\n').trim();
+  url = safeUrl(url) || (raw.match(URL_RE) || [''])[0];
+  if (!raw && !url) { toast('ไม่มีอะไรให้เก็บเลยค่ะ'); return false; }
+  if (raw === url) raw = '';
+  const rec = { id: 'inbox-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), draft: true,
+    title: guessTitle(raw, url), raw, source: url, savedAt: new Date().toISOString() };
+  if (!canEdit()) {   // ยังไม่ล็อกอิน → เก็บในเครื่องก่อน ไม่ให้หาย
+    writePending([...readPending(), rec]);
+    toast('เก็บในเครื่องไว้ก่อนแล้ว 📥 ล็อกอินเมื่อไหร่จะย้ายเข้าสมุดให้'); return true;
+  }
+  if (!(await saveRecipe(rec))) { writePending([...readPending(), rec]); return false; }
+  await reload(); toast('เก็บแล้ว 📥 ' + rec.title); return true;
+}
+async function flushPending(){
+  const p = readPending(); if (!p.length || !canEdit()) return;
+  const left = [];
+  for (const rec of p) if (!(await saveRecipe(rec))) left.push(rec);
+  writePending(left);
+  if (left.length < p.length) { await reload(); toast(`ย้าย ${p.length - left.length} สูตรที่เก็บไว้เข้าสมุดแล้ว 📥`); }
+}
+async function quickCapture(){
+  let txt = '';
+  try { txt = await navigator.clipboard.readText(); } catch {}
+  if (txt && txt.trim()) { if (await stash(txt)) route(); return; }
+  if (!canEdit()) { toast('ก๊อปสูตรไว้ก่อน แล้วกด 📥 อีกครั้งนะคะ'); return; }
+  go('inbox'); setTimeout(() => toast('วางข้อความ/ลิงก์ในช่องนี้ได้เลย เก็บให้อัตโนมัติ'), 100);
+}
+function timeAgo(iso){
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  return m < 1 ? 'เมื่อกี้' : m < 60 ? m + ' นาทีที่แล้ว' : m < 1440 ? Math.round(m / 60) + ' ชม.ที่แล้ว' : Math.round(m / 1440) + ' วันที่แล้ว';
+}
+function renderInbox(){
+  const list = drafts().sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''));
+  $('#app').innerHTML = `
+  <div class="detail">
+    <button class="ghost" onclick="go('')">← ทั้งหมด</button>
+    <h1>📥 เก็บไว้ก่อน</h1>
+    <p class="hint">เจอสูตรตอนเลื่อนฟีด → ก๊อปข้อความหรือลิงก์ → กด <b>📥 เก็บด่วน</b> หรือวางในช่องนี้ ว่างเมื่อไหร่ค่อยกด ✨ จัดเป็นสูตร</p>
+    <textarea id="cap" rows="3" placeholder="วางข้อความ/ลิงก์ตรงนี้ เก็บทันที..."></textarea>
+    <div style="margin-top:18px">${list.length ? list.map(r => `
+      <div class="inbox-item">
+        <b>${esc(r.title)}</b> <span class="hint">· ${esc(timeAgo(r.savedAt))}</span>
+        ${r.raw ? `<div class="snip">${esc(r.raw.slice(0, 300))}</div>` : ''}
+        ${safeUrl(r.source) ? `<div class="hint" style="margin:4px 0 8px;word-break:break-all">🔗 <a href="${esc(safeUrl(r.source))}" target="_blank" rel="noopener">${esc(r.source)}</a></div>` : ''}
+        <div class="actions">
+          <button class="primary" onclick="go('tidy/${esc(r.id)}')">✨ จัดเป็นสูตร</button>
+          <button class="danger" onclick="dropDraft('${esc(r.id)}')">🗑</button>
+        </div>
+      </div>`).join('') : `<div class="empty">ยังไม่มีอะไรเก็บไว้ ✨</div>`}
+    </div>
+  </div>`;
+  const cap = $('#cap');
+  cap.addEventListener('paste', () => setTimeout(async () => { if (await stash(cap.value)) renderInbox(); }, 50));
+  cap.addEventListener('keydown', async e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && await stash(cap.value)) renderInbox(); });
+}
+function renderTidy(id){
+  const d = getRecipe(id);
+  if (!d) return go('inbox');
+  const r = d.raw ? parseRecipe(d.raw) : { id:'', title:'', emoji:'🍽️', tags:[], time:'', servings:'', ingredients:[], steps:[], tip:'' };
+  if (r.title === 'สูตรใหม่') r.title = '';
+  r.source = d.source; r._draftId = d.id;
+  renderForm(r);
+  if (safeUrl(d.source) && !d.raw) toast('เปิดลิงก์ดูสูตร แล้วก๊อปมาใส่ได้เลยค่ะ');
+}
+async function dropDraft(id){
+  if (!confirm('ลบรายการนี้ใช่ไหม?')) return;
+  if (await removeRecipe(id)) { await reload(); renderInbox(); }
+}
+// เปิดจากเมนู "แชร์" ของมือถือ (PWA share target) → เก็บทันที
+async function handleShare(){
+  const q = new URLSearchParams(location.search);
+  if (!['share_title', 'share_text', 'share_url'].some(k => q.has(k))) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  const parts = [q.get('share_title'), q.get('share_text')].filter(Boolean);
+  const url = q.get('share_url') || '';
+  const raw = [...new Set(parts)].filter(x => x !== url).join('\n');
+  await stash(raw || url, url);
 }
 
 // ---------- actions ----------
@@ -469,10 +578,13 @@ function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('sh
   $('#app').innerHTML = '<div class="empty">กำลังโหลด... 🍳</div>';
   if (db) {
     user = (await db.auth.getSession()).data.session?.user || null;
-    db.auth.onAuthStateChange((_e, s) => { user = s?.user || null; route(); });
+    db.auth.onAuthStateChange((_e, s) => { user = s?.user || null; if (user) setTimeout(() => flushPending().then(route)); route(); });
   }
   await reload();
+  await flushPending();
+  await handleShare();
   route();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 </script>
 </body>
