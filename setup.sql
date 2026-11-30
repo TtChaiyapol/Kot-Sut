@@ -1,20 +1,18 @@
--- รันใน Supabase → SQL Editor ครั้งเดียว
-create table if not exists public.recipes (
+-- รันใน Supabase → SQL Editor ครั้งเดียว (ไม่บังคับ — ถ้าไม่ทำ เว็บจะเก็บเด็คในเบราว์เซอร์แทน)
+create table if not exists public.decks (
   id          text primary key,
   data        jsonb not null,
   updated_at  timestamptz not null default now()
 );
 
-alter table public.recipes enable row level security;
+alter table public.decks enable row level security;
 
--- ใครก็อ่านได้ (เปิดเว็บดูสูตรได้โดยไม่ต้องล็อกอิน)
-create policy "public read" on public.recipes
-  for select using (true);
-
--- เพิ่ม/แก้/ลบ ได้เฉพาะคนที่ล็อกอิน
-create policy "auth insert" on public.recipes
+-- อ่าน/เขียน/ลบ ได้เฉพาะคนที่ล็อกอิน (เด็คส่วนตัว)
+create policy "auth read" on public.decks
+  for select to authenticated using (true);
+create policy "auth insert" on public.decks
   for insert to authenticated with check (true);
-create policy "auth update" on public.recipes
+create policy "auth update" on public.decks
   for update to authenticated using (true) with check (true);
-create policy "auth delete" on public.recipes
+create policy "auth delete" on public.decks
   for delete to authenticated using (true);

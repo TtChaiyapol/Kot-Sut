@@ -3,424 +3,472 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>สมุดสูตรอาหาร</title>
+<title>Digimon Deck Builder</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
   :root{
-    --bg:#fbf7f2; --card:#fff; --ink:#2b2420; --muted:#8a7f76;
-    --accent:#e2683c; --accent-soft:#fde9df; --line:#eee5dc; --radius:14px;
+    --bg:#f4f6fa; --panel:#fff; --ink:#1e2430; --muted:#6b7385; --line:#e2e6ee;
+    --accent:#2f6fde; --accent-soft:#e3ecfc; --warn:#c0392b; --ok:#2e7d32; --radius:12px;
+    --c-red:#e53935; --c-blue:#1e88e5; --c-yellow:#f9c80e; --c-green:#43a047;
+    --c-black:#37474f; --c-purple:#8e44ad; --c-white:#b0b6c0;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#12151c; --panel:#1b2029; --ink:#e6e9ef; --muted:#9aa3b5; --line:#2c3340;
+      --accent:#6c9cff; --accent-soft:#22304d; --warn:#ff7a6b; --ok:#6fcf74;
+    }
   }
   *{box-sizing:border-box}
-  body{margin:0;font-family:'Noto Sans Thai',system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
-  header{position:sticky;top:0;z-index:5;background:rgba(251,247,242,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
-  .bar{max-width:960px;margin:auto;padding:12px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-  .logo{font-weight:700;font-size:1.25rem;cursor:pointer;margin-right:auto}
-  input,textarea,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:#fff;width:100%}
-  input:focus,textarea:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
-  .search{flex:1;min-width:180px;max-width:320px}
-  button{font:inherit;border:0;border-radius:10px;padding:9px 14px;cursor:pointer;background:var(--accent-soft);color:var(--accent);font-weight:600}
+  body{margin:0;font-family:'Noto Sans Thai',system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+  header{position:sticky;top:0;z-index:10;background:var(--panel);border-bottom:1px solid var(--line)}
+  .bar{max-width:1400px;margin:auto;padding:10px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .logo{font-weight:700;font-size:1.15rem;margin-right:auto}
+  input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--panel)}
+  button{font:inherit;border:0;border-radius:8px;padding:7px 12px;cursor:pointer;background:var(--accent-soft);color:var(--accent);font-weight:600}
   button.primary{background:var(--accent);color:#fff}
   button.ghost{background:transparent;color:var(--muted)}
-  button.danger{background:#fdecec;color:#c0392b}
-  main{max-width:960px;margin:auto;padding:20px 16px 60px}
-  .tags{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 18px}
-  .tag{font-size:.8rem;padding:3px 10px;border-radius:99px;background:var(--accent-soft);color:var(--accent);cursor:pointer;border:1px solid transparent}
-  .tag.on{background:var(--accent);color:#fff}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;cursor:pointer;transition:.15s}
-  .card:hover{transform:translateY(-2px);box-shadow:0 6px 18px rgba(0,0,0,.06)}
-  .card .emo{font-size:2rem}
-  .card h3{margin:6px 0 4px;font-size:1.05rem}
+  button.danger{color:var(--warn)}
+  .layout{max-width:1400px;margin:auto;padding:14px 16px 40px;display:grid;grid-template-columns:1fr 400px;gap:16px;align-items:start}
+  @media (max-width:900px){.layout{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+  aside.panel{position:sticky;top:70px;max-height:calc(100vh - 86px);overflow:auto}
+  @media (max-width:900px){aside.panel{position:static;max-height:none}}
+  .filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .filters input[type=search]{flex:1;min-width:160px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+  .chip{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0;opacity:.35}
+  .chip.on{opacity:1;border-color:var(--ink)}
+  .status{font-size:.85rem;color:var(--muted);margin:0 0 8px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+  .card{position:relative;cursor:pointer;border-radius:8px;overflow:hidden;background:var(--line);aspect-ratio:430/600;user-select:none}
+  .card img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+  .card .fallback{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:6px;font-size:.75rem;color:#fff;font-weight:600;text-shadow:0 1px 2px #000}
+  .card:hover{outline:2px solid var(--accent)}
+  .card .indeck{position:absolute;top:4px;left:4px;background:var(--accent);color:#fff;border-radius:99px;font-size:.75rem;padding:0 7px;font-weight:700}
+  .card .own{position:absolute;bottom:4px;right:4px;background:rgba(0,0,0,.75);color:#fff;border-radius:6px;font-size:.72rem;padding:0 6px}
+  .card .own.none{background:rgba(192,57,43,.85)}
+  .card .info{position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:.75rem;display:grid;place-items:center}
+  .more{display:block;margin:14px auto 0}
+  .deck .head{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+  .deck .head input{flex:1;font-weight:600}
+  .counts{display:flex;gap:12px;font-size:.85rem;color:var(--muted);margin:6px 0 10px;flex-wrap:wrap}
+  .counts b{color:var(--ink)}
+  .counts .bad{color:var(--warn)}
+  .sec{font-size:.8rem;font-weight:700;color:var(--muted);text-transform:uppercase;margin:12px 0 4px}
+  .row{display:grid;grid-template-columns:24px 1fr auto auto;gap:6px;align-items:center;padding:3px 0;border-bottom:1px dashed var(--line);font-size:.9rem}
+  .dot{width:11px;height:11px;border-radius:50%;display:inline-block;margin-right:5px;vertical-align:-1px}
+  .row .q{font-weight:700;text-align:center}
+  .row .id{color:var(--muted);font-size:.75rem}
+  .row .miss{color:var(--warn);font-size:.75rem;font-weight:600}
+  .row button{padding:1px 9px}
+  .curve{display:flex;gap:4px;align-items:flex-end;height:64px;margin:18px 0 2px}
+  .curve div{flex:1;background:var(--accent);border-radius:3px 3px 0 0;min-height:2px;position:relative}
+  .curve div span{position:absolute;top:-17px;left:0;right:0;text-align:center;font-size:.7rem;color:var(--muted)}
+  .curvelab{display:flex;gap:4px;font-size:.7rem;color:var(--muted)}
+  .curvelab span{flex:1;text-align:center}
+  .actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+  .missing{margin-top:10px;font-size:.85rem;background:var(--accent-soft);border-radius:8px;padding:8px 10px}
+  dialog{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--ink);max-width:720px;width:calc(100% - 32px);padding:18px}
+  dialog::backdrop{background:rgba(0,0,0,.5)}
+  .detail{display:grid;grid-template-columns:240px 1fr;gap:16px}
+  @media (max-width:600px){.detail{grid-template-columns:1fr}}
+  .detail img{width:100%;border-radius:10px}
+  .detail h3{margin:0 0 4px}
   .meta{color:var(--muted);font-size:.85rem}
-  .badge{font-size:.7rem;background:#eef6ee;color:#2e7d32;padding:1px 8px;border-radius:99px;margin-left:6px}
-  .empty{text-align:center;color:var(--muted);padding:60px 0}
-  .detail{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:24px}
-  .detail h1{margin:4px 0;font-size:1.6rem}
-  .cols{display:grid;grid-template-columns:1fr 1.4fr;gap:28px;margin-top:18px}
-  @media (max-width:720px){.cols{grid-template-columns:1fr}}
-  h2{font-size:1.1rem;margin:0 0 10px}
-  table{width:100%;border-collapse:collapse;font-size:.95rem}
-  td{padding:7px 4px;border-bottom:1px dashed var(--line);vertical-align:top}
-  td.amt{text-align:right;white-space:nowrap;font-weight:600}
-  td .note{display:block;font-size:.8rem;color:var(--muted)}
-  tr.done td{text-decoration:line-through;color:var(--muted)}
-  ol.steps{list-style:none;padding:0;margin:0;counter-reset:s}
-  ol.steps li{counter-increment:s;position:relative;padding:0 0 16px 44px}
-  ol.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:.9rem}
-  ol.steps b{display:block}
-  .timer{margin-top:6px;font-size:.85rem}
-  .tip{margin-top:16px;background:#fff8e1;border-radius:10px;padding:10px 14px;font-size:.92rem}
-  .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
-  form .row{margin-bottom:12px}
-  form label{display:block;font-size:.85rem;color:var(--muted);margin-bottom:4px}
-  .two{display:grid;grid-template-columns:80px 1fr 1fr 1fr;gap:10px}
-  @media (max-width:720px){.two{grid-template-columns:70px 1fr}}
+  .eff{white-space:pre-wrap;font-size:.9rem;margin-top:8px;background:var(--bg);padding:8px;border-radius:8px}
+  textarea{width:100%;min-height:220px;font-family:ui-monospace,Consolas,monospace;font-size:.85rem}
   .hint{font-size:.8rem;color:var(--muted)}
-  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:99px;font-size:.9rem;opacity:0;transition:.3s;pointer-events:none}
+  .decklist{list-style:none;padding:0;margin:8px 0}
+  .decklist li{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+  .decklist li span{flex:1;cursor:pointer}
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:99px;font-size:.9rem;opacity:0;transition:.3s;pointer-events:none;z-index:50}
   .toast.show{opacity:1}
-  @media print{header,.actions,.timer button{display:none}.detail{border:0}}
 </style>
 </head>
 <body>
 <header>
   <div class="bar">
-    <div class="logo" onclick="go('')">🍳 สมุดสูตรอาหาร</div>
-    <input class="search" id="q" placeholder="ค้นหาเมนู / วัตถุดิบ..." oninput="renderList()">
-    <button class="primary" onclick="go('paste')">📋 วางสูตร</button>
-    <button onclick="go('new')">+ กรอกเอง</button>
+    <div class="logo">🃏 Digimon Deck Builder</div>
     <span id="auth"></span>
-    <button class="ghost" onclick="exportJs()" title="ดาวน์โหลด recipes.js (สำรองข้อมูล)">⬇ Export</button>
+    <button onclick="openDecks()">📂 เด็คที่บันทึก</button>
+    <button onclick="openCollection()">📦 คอลเลกชัน</button>
   </div>
 </header>
-<main id="app"></main>
+
+<div class="layout">
+  <section class="panel">
+    <div class="filters">
+      <input type="search" id="q" placeholder="ค้นหาชื่อ / รหัส (BT3-031) / trait / เอฟเฟกต์..." oninput="resetPage()">
+      <select id="fType" onchange="resetPage()">
+        <option value="">ทุกประเภท</option><option>Digi-Egg</option><option>Digimon</option><option>Tamer</option><option>Option</option>
+      </select>
+      <select id="fLevel" onchange="resetPage()">
+        <option value="">ทุกเลเวล</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option>
+      </select>
+      <select id="fPool" onchange="resetPage()" title="กรองตามชุดการ์ด">
+        <option value="alysion">ชุดที่มีใน Alysion</option>
+        <option value="all">การ์ดทั้งหมด (TCG)</option>
+        <option value="owned">เฉพาะที่มีในคอลเลกชัน</option>
+      </select>
+      <select id="fSort" onchange="resetPage()">
+        <option value="id">เรียงตามรหัส</option><option value="name">เรียงตามชื่อ</option><option value="level">เรียงตามเลเวล</option><option value="cost">เรียงตาม cost</option>
+      </select>
+    </div>
+    <div class="chips" id="chips"></div>
+    <p class="status" id="status">กำลังโหลดฐานข้อมูลการ์ด...</p>
+    <div class="grid" id="grid"></div>
+    <button class="more" id="more" onclick="page++;renderGrid()" hidden>แสดงเพิ่ม</button>
+  </section>
+
+  <aside class="panel deck" id="deck"></aside>
+</div>
+
+<dialog id="dlg"></dialog>
 <div class="toast" id="toast"></div>
 
-<script src="recipes.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-const LS_KEY = 'recipe-book-local-v1';
-const $ = s => document.querySelector(s);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let activeTag = '';
-
-// ---------- data ----------
-// โหมด DB: ถ้าใส่ค่าใน config.js จะเก็บใน Supabase (ทุกเครื่องเห็น)
-// โหมด offline: ไม่ใส่ config → ใช้ recipes.js + localStorage (เห็นแค่เครื่องนี้)
+// ---------- ตั้งค่า ----------
+// ข้อมูลการ์ดจาก public API ของ digimoncard.io (เปิด CORS, จำกัด ~15 request ต่อช่วงเวลา — เว็บนี้เรียกครั้งเดียวตอนเปิด)
+const API = 'https://digimoncard.io/api-public/search?series=Digimon%20Card%20Game';
+const IMG = id => `https://images.digimoncard.io/images/cards/${id}.webp`;
 const CFG = window.APP_CONFIG || {};
+// ชุดการ์ดที่มีในเกม Alysion (แก้ใน config.js เมื่อเกมออกชุดใหม่)
+const ALYSION_SETS = CFG.ALYSION_SETS || ['BT1','BT2','BT3','BT4','ST1','ST2','ST3','ST4','ST5','ST6'];
+const COLORS = ['Red','Blue','Yellow','Green','Black','Purple','White'];
+const TYPE_ORDER = {'Digi-Egg':0,'Digimon':1,'Dual':1,'Tamer':2,'Option':3};
+const PAGE = 60;
+const LS_DECKS = "dg_decks_v1", LS_CUR = "dg_current_v1", LS_COLL = "dg_collection_v2";
+
 const db = (CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase)
   ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY) : null;
-let cache = [];
-let user = null;
+let user = null, dbOk = false;
 
-function loadLocal(){ try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch { return {}; } }
-function saveLocal(d){ try { localStorage.setItem(LS_KEY, JSON.stringify(d)); } catch(e){ toast('บันทึกไม่ได้: ' + e.message); } }
-function localRecipes(){
-  const loc = loadLocal(), edited = loc.edited || {}, deleted = new Set(loc.deleted || []);
-  const base = (window.RECIPES || []).filter(r => !deleted.has(r.id)).map(r => edited[r.id] ? {...edited[r.id], _local:true} : r);
-  const baseIds = new Set((window.RECIPES || []).map(r => r.id));
-  const extra = Object.values(edited).filter(r => !baseIds.has(r.id) && !deleted.has(r.id)).map(r => ({...r, _local:true}));
-  return [...extra, ...base];
-}
-async function reload(){
-  if (!db) { cache = localRecipes(); return; }
-  const { data, error } = await db.from('recipes').select('id,data').order('updated_at', { ascending:false });
-  if (error) { toast('โหลดจาก DB ไม่ได้: ' + error.message); cache = localRecipes(); return; }
-  cache = data.map(row => ({ ...row.data, id: row.id }));
-}
-async function saveRecipe(rec){
-  if (!db) {
-    const loc = loadLocal(); loc.edited = loc.edited || {}; loc.edited[rec.id] = rec;
-    loc.deleted = (loc.deleted||[]).filter(x => x !== rec.id); saveLocal(loc); return true;
-  }
-  const { error } = await db.from('recipes').upsert({ id: rec.id, data: rec, updated_at: new Date().toISOString() });
-  if (error) { toast('บันทึกไม่ได้: ' + error.message); return false; }
-  return true;
-}
-async function removeRecipe(id){
-  if (!db) {
-    const loc = loadLocal(); loc.deleted = [...new Set([...(loc.deleted||[]), id])];
-    if (loc.edited) delete loc.edited[id]; saveLocal(loc); return true;
-  }
-  const { error } = await db.from('recipes').delete().eq('id', id);
-  if (error) { toast('ลบไม่ได้: ' + error.message); return false; }
-  return true;
-}
-// ใส่สูตรตั้งต้นจาก recipes.js ลง DB (ครั้งแรก)
-async function seedDb(){
-  const rows = (window.RECIPES || []).map(r => ({ id: r.id, data: r, updated_at: new Date().toISOString() }));
-  const { error } = await db.from('recipes').upsert(rows);
-  if (error) return toast('นำเข้าไม่ได้: ' + error.message);
-  await reload(); toast('นำเข้าสูตรตั้งต้นแล้ว ✨'); route();
-}
-const allRecipes = () => cache;
-const getRecipe = id => cache.find(r => r.id === id);
+let cards = [], byId = {}, page = 1, colorFilter = new Set();
+let deck = loadJSON(LS_CUR) || newDeck();
+let collection = loadJSON(LS_COLL) || {};   // ชื่อการ์ด(ตัวเล็ก) -> จำนวน
 
-// ---------- auth (เฉพาะโหมด DB: ดูได้ทุกคน แก้ได้เฉพาะคนล็อกอิน) ----------
-function canEdit(){ return !db || !!user; }
-function renderAuth(){
-  const el = $('#auth'); if (!db) { el.innerHTML = ''; return; }
-  el.innerHTML = user
-    ? `<button class="ghost" onclick="logout()" title="${esc(user.email)}">ออกจากระบบ</button>`
-    : `<button class="ghost" onclick="go('login')">🔐 เข้าสู่ระบบ</button>`;
-}
-function renderLogin(){
-  $('#app').innerHTML = `
-  <form class="detail" id="lf" style="max-width:380px;margin:auto">
-    <h1>เข้าสู่ระบบ</h1>
-    <p class="hint">ใช้บัญชีที่สร้างไว้ใน Supabase → Authentication → Users</p>
-    <div class="row"><label>อีเมล</label><input name="email" type="email" required autocomplete="username"></div>
-    <div class="row"><label>รหัสผ่าน</label><input name="pw" type="password" required autocomplete="current-password"></div>
-    <div class="actions"><button class="primary" type="submit">เข้าสู่ระบบ</button></div>
-  </form>`;
-  $('#lf').onsubmit = async e => {
-    e.preventDefault(); const fd = new FormData(e.target);
-    const { error } = await db.auth.signInWithPassword({ email: fd.get('email'), password: fd.get('pw') });
-    if (error) return toast('เข้าสู่ระบบไม่สำเร็จ: ' + error.message);
-    toast('ยินดีต้อนรับค่ะ 👋'); go('');
-  };
-}
-async function logout(){ await db.auth.signOut(); toast('ออกจากระบบแล้ว'); }
-
-// ---------- router ----------
-function go(h){ location.hash = h; }
-window.addEventListener('hashchange', route);
-function route(){
-  const h = decodeURIComponent(location.hash.slice(1));
-  window.scrollTo(0,0);
-  renderAuth();
-  if (!h) return renderHome();
-  if (h === 'login') return db ? renderLogin() : go('');
-  if ((h === 'new' || h === 'paste' || h.startsWith('edit/')) && !canEdit()) { toast('กรุณาเข้าสู่ระบบก่อนนะคะ'); return go('login'); }
-  if (h === 'paste') return renderPaste();
-  if (h === 'new') return renderForm(window._draft || null);
-  if (h.startsWith('edit/')) return renderForm(getRecipe(h.slice(5)));
-  renderDetail(getRecipe(h));
-}
-
-// ---------- views ----------
-function renderHome(){
-  const tags = [...new Set(allRecipes().flatMap(r => r.tags || []))];
-  $('#app').innerHTML = `
-    <div class="tags">${tags.map(t => `<span class="tag ${t===activeTag?'on':''}" data-t="${esc(t)}">${esc(t)}</span>`).join('')}</div>
-    <div class="grid" id="grid"></div>
-    ${db && user && !cache.length && (window.RECIPES||[]).length ? `<div class="empty">DB ยังว่างอยู่ <br><button class="primary" onclick="seedDb()">นำเข้าสูตรจาก recipes.js</button></div>` : ''}
-    ${!db ? `<p class="hint" style="margin-top:24px">โหมดออฟไลน์: สูตรที่เพิ่มจะเก็บในเบราว์เซอร์นี้เท่านั้น — ตั้งค่า config.js เพื่อเชื่อม Supabase</p>` : ''}`;
-  document.querySelectorAll('.tag').forEach(el => el.onclick = () => { activeTag = activeTag === el.dataset.t ? '' : el.dataset.t; renderHome(); });
-  renderList();
-}
-function renderList(){
-  if (location.hash.length > 1) go('');
-  const grid = $('#grid'); if (!grid) return;
-  const q = $('#q').value.trim().toLowerCase();
-  const list = allRecipes().filter(r => {
-    if (activeTag && !(r.tags||[]).includes(activeTag)) return false;
-    if (!q) return true;
-    return [r.title, ...(r.tags||[]), ...(r.ingredients||[]).map(i=>i.name)].join(' ').toLowerCase().includes(q);
-  });
-  grid.innerHTML = list.length ? list.map(r => `
-    <div class="card" onclick="go('${esc(r.id)}')">
-      <div class="emo">${esc(r.emoji || '🍽️')}</div>
-      <h3>${esc(r.title)}${r._local ? '<span class="badge">ในเครื่อง</span>' : ''}</h3>
-      <div class="meta">⏱ ${esc(r.time || '-')} · 🍽 ${esc(r.servings || '-')} · ${(r.ingredients||[]).length} วัตถุดิบ</div>
-    </div>`).join('') : `<div class="empty">ยังไม่มีสูตรที่ตรงกันเลย 🥲</div>`;
-}
-
-function renderDetail(r){
-  if (!r) { $('#app').innerHTML = `<div class="empty">ไม่พบสูตรนี้ <br><button onclick="go('')">กลับหน้าแรก</button></div>`; return; }
-  $('#app').innerHTML = `
-  <div class="detail">
-    <button class="ghost" onclick="go('')">← ทั้งหมด</button>
-    <div style="font-size:2.6rem">${esc(r.emoji || '🍽️')}</div>
-    <h1>${esc(r.title)}</h1>
-    <div class="meta">⏱ ${esc(r.time||'-')} · 🍽 ${esc(r.servings||'-')}</div>
-    <div class="tags" style="margin-top:8px">${(r.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
-    <div class="cols">
-      <section>
-        <h2>🥚 วัตถุดิบ <span class="hint">(แตะเพื่อติ๊ก)</span></h2>
-        <table>${(r.ingredients||[]).map(i => `
-          <tr onclick="this.classList.toggle('done')"><td>${esc(i.name)}${i.note?`<span class="note">${esc(i.note)}</span>`:''}</td><td class="amt">${esc(i.amount||'')}</td></tr>`).join('')}
-        </table>
-      </section>
-      <section>
-        <h2>👩‍🍳 วิธีทำ</h2>
-        <ol class="steps">${(r.steps||[]).map((s,i) => `
-          <li><b>${esc(s.title||'')}</b>${esc(s.text||'')}
-            ${s.timer ? `<div class="timer"><button onclick="startTimer(this, ${Number(s.timer)})">⏲ จับเวลา ${Number(s.timer)} นาที</button></div>` : ''}
-          </li>`).join('')}
-        </ol>
-        ${r.tip ? `<div class="tip">💡 ${esc(r.tip)}</div>` : ''}
-      </section>
-    </div>
-    <div class="actions">
-      ${canEdit() ? `<button onclick="go('edit/${esc(r.id)}')">✏️ แก้ไข</button>` : ''}
-      <button onclick="window.print()">🖨 พิมพ์</button>
-      <button onclick="copyJson('${esc(r.id)}')">📋 คัดลอก JSON</button>
-      ${canEdit() ? `<button class="danger" onclick="delRecipe('${esc(r.id)}')">🗑 ลบ</button>` : ''}
-    </div>
-  </div>`;
-}
-
-// ---------- วางสูตรทั้งก้อน → แยกอัตโนมัติ ----------
-function renderPaste(){
-  $('#app').innerHTML = `
-  <div class="detail">
-    <button class="ghost" onclick="go('')">← ยกเลิก</button>
-    <h1>📋 วางสูตร</h1>
-    <p class="hint">ก๊อปสูตรจากเฟส/เว็บมาวางทั้งก้อนได้เลย ระบบจะแยก ชื่อเมนู / วัตถุดิบ / วิธีทำ ให้ แล้วค่อยตรวจก่อนบันทึก</p>
-    <textarea id="raw" rows="16" placeholder="วางตรงนี้ (Ctrl+V)..."></textarea>
-    <div class="actions"><button class="primary" id="parseBtn">✨ แยกสูตร</button></div>
-  </div>`;
-  const ta = $('#raw'), run = () => {
-    if (!ta.value.trim()) return toast('ยังไม่ได้วางสูตรเลยค่ะ');
-    window._draft = parseRecipe(ta.value);
-    renderForm(window._draft); window._draft = null;
-    toast('แยกให้แล้ว ✨ ตรวจแล้วกดบันทึกได้เลย');
-  };
-  $('#parseBtn').onclick = run;
-  ta.addEventListener('paste', () => setTimeout(run, 50));
-  ta.focus();
-}
-
-function parseRecipe(text){
-  const LEAD = /^[\s\p{Extended_Pictographic}️‍•·●○▪■□◆◇►▶➤➡→✓✔☑\-\*–—_~#>]+/u;
-  const strip = l => l.replace(LEAD, '').trim();
-  const ING = /^(วัตถุดิบ|ส่วนผสม|เครื่องปรุง|ingredients?)/i;
-  const STEP = /^(วิธีทำ|วิธีการทำ|ขั้นตอน|how\s*to|directions?|method|instructions?)/i;
-  const TIP = /^(เคล็ดลับ|ทิป|tips?|หมายเหตุ|note)/i;
-  const r = { id:'', title:'', emoji:'', tags:[], time:'', servings:'', ingredients:[], steps:[], tip:'' };
-  const tips = [];
-  let mode = 'pre', pendingTitle = '';
-  const emo = [...text.matchAll(/\p{Extended_Pictographic}️?(?:‍\p{Extended_Pictographic}️?)*/gu)]
-    .map(m => m[0]).filter(e => !/[\u{1F466}-\u{1F469}\u{1F9D1}✅✔☑⭐\u{1F449}➡\u{1F538}\u{1F539}\u{1F525}✨❤\u{1F4CC}\u{1F4DD}]/u.test(e));
-
-  for (const raw of text.split(/\r?\n/)) {
-    let l = strip(raw);
-    if (!l) continue;
-    const head = l.replace(/[:：]\s*$/, '');
-    if (ING.test(head) && head.length < 40) { mode = 'ing'; const rest = l.split(/[:：]/)[1]; if (rest && rest.trim()) l = rest.trim(); else continue; }
-    else if (STEP.test(head) && head.length < 60) { mode = 'step'; continue; }
-    else if (TIP.test(head) && head.length < 40) { mode = 'tip'; const rest = l.split(/[:：]/).slice(1).join(':').trim(); if (rest) tips.push(rest); continue; }
-
-    const serv = l.match(/(?:สำหรับ|เสิร์ฟ|ปริมาณ)\s*(\d+\s*[-–]?\s*\d*\s*(?:ที่|คน|จาน))/);
-    if (serv && !r.servings) r.servings = serv[1].replace(/\s+/g,' ');
-
-    if (mode === 'pre') { if (!r.title) r.title = l.replace(/[:：]\s*$/, ''); else tips.push(l); continue; }
-    if (mode === 'tip') { tips.push(l); continue; }
-
-    if (mode === 'ing') {
-      l = l.replace(/^\d+[\.\)]\s*/, '');
-      let name = l, amount = '', note = '';
-      const c = l.match(/^(.+?)\s*[:：]\s*(.*)$/);
-      if (c) { name = c[1]; amount = c[2]; }
-      else { const m = l.match(/^(.+?)\s+((?:\d|½|¼|¾|ครึ่ง|หนึ่ง|สอง|สาม)[\d\/\.,\s]*\s*\S+.*|ตามชอบ.*|เล็กน้อย.*|นิดหน่อย.*)$/); if (m) { name = m[1]; amount = m[2]; } }
-      const p = (amount || name).match(/^(.*?)\s*\((.+)\)\s*$/);
-      if (p) { if (amount) { amount = p[1]; } else { name = p[1]; } note = p[2]; }
-      const ing = { name: name.trim(), amount: amount.trim() };
-      if (note) ing.note = note.trim();
-      r.ingredients.push(ing); continue;
-    }
-
-    // step
-    l = l.replace(/^(?:ขั้นตอนที่|step)\s*\d+\s*[:：.\)]?\s*/i, '').replace(/^\d+[\.\)]\s*/, '');
-    if (/[:：]\s*$/.test(l)) { pendingTitle = l.replace(/[:：]\s*$/, ''); continue; }
-    let title = '', body = l;
-    const c = l.match(/^(.{1,40}?)\s*[:：]\s*(.+)$/);
-    if (c) { title = c[1]; body = c[2]; }
-    if (pendingTitle) { title = title ? pendingTitle + ' – ' + title : pendingTitle; pendingTitle = ''; }
-    const step = { title, text: body };
-    const t = body.match(/(\d+)\s*นาที/g);
-    if (t) step.timer = parseInt(t[t.length - 1]);
-    r.steps.push(step);
-  }
-  if (pendingTitle) r.steps.push({ title: pendingTitle, text: '' });
-
-  // ไม่เจอหัวข้อเลย → บรรทัดแรกเป็นชื่อ ที่เหลือเป็นวิธีทำ
-  if (!r.ingredients.length && !r.steps.length && tips.length) {
-    r.steps = tips.splice(0).map(t => ({ title:'', text:t }));
-  }
-  r.title = r.title || 'สูตรใหม่';
-  r.emoji = emo[0] || '🍽️';
-  r.tip = tips.join(' ');
-  const total = r.steps.reduce((s, x) => s + (x.timer || 0), 0);
-  if (total) r.time = `~${total + 10} นาที`;
-  for (const k of ['หม้อทอดไร้น้ำมัน','ไมโครเวฟ','เตาอบ','นึ่ง','คลีน','คีโต','มังสวิรัติ','ของหวาน','เครื่องดื่ม'])
-    if (text.includes(k)) r.tags.push(k);
-  return r;
-}
-
-function renderForm(r){
-  const isNew = !r || !r.id;
-  r = r || { id:'', title:'', emoji:'🍽️', tags:[], time:'', servings:'', ingredients:[{name:'',amount:'',note:''}], steps:[{title:'',text:''}], tip:'' };
-  const ingText = (r.ingredients||[]).map(i => [i.name, i.amount, i.note].filter((x,k)=>x||k<2).join(' | ')).join('\n');
-  const stepText = (r.steps||[]).map(s => (s.title ? s.title + ': ' : '') + s.text + (s.timer ? ` [${s.timer}]` : '')).join('\n');
-  $('#app').innerHTML = `
-  <form class="detail" id="f">
-    <button type="button" class="ghost" onclick="history.back()">← ยกเลิก</button>
-    <h1>${isNew ? 'เพิ่มสูตรใหม่' : 'แก้ไขสูตร'}</h1>
-    <div class="row two">
-      <div><label>อีโมจิ</label><input name="emoji" value="${esc(r.emoji)}"></div>
-      <div style="grid-column:span 3"><label>ชื่อเมนู *</label><input name="title" required value="${esc(r.title)}"></div>
-    </div>
-    <div class="row two">
-      <div></div>
-      <div><label>เวลา</label><input name="time" placeholder="เช่น 25 นาที" value="${esc(r.time)}"></div>
-      <div><label>จำนวนที่</label><input name="servings" placeholder="เช่น 2 ที่" value="${esc(r.servings)}"></div>
-      <div><label>แท็ก (คั่นด้วย ,)</label><input name="tags" value="${esc((r.tags||[]).join(', '))}"></div>
-    </div>
-    <div class="row">
-      <label>วัตถุดิบ — บรรทัดละ 1 อย่าง: <code>ชื่อ | ปริมาณ | หมายเหตุ</code></label>
-      <textarea name="ing" rows="7">${esc(ingText)}</textarea>
-    </div>
-    <div class="row">
-      <label>วิธีทำ — บรรทัดละ 1 ขั้น: <code>หัวข้อ: รายละเอียด [นาที]</code> (ใส่ [20] เพื่อให้มีปุ่มจับเวลา)</label>
-      <textarea name="steps" rows="8">${esc(stepText)}</textarea>
-    </div>
-    <div class="row"><label>เคล็ดลับ</label><input name="tip" value="${esc(r.tip)}"></div>
-    <div class="actions"><button class="primary" type="submit">💾 บันทึก</button></div>
-    <p class="hint">${db ? 'บันทึกลงฐานข้อมูล — ทุกเครื่องเห็นทันที' : 'โหมดออฟไลน์: เก็บในเบราว์เซอร์นี้เท่านั้น'}</p>
-  </form>`;
-  $('#f').onsubmit = async e => {
-    e.preventDefault();
-    const fd = new FormData(e.target), v = k => String(fd.get(k)||'').trim();
-    const rec = {
-      id: r.id || slug(v('title')),
-      title: v('title'), emoji: v('emoji') || '🍽️',
-      tags: v('tags').split(/[,，]/).map(s=>s.trim()).filter(Boolean),
-      time: v('time'), servings: v('servings'),
-      ingredients: v('ing').split('\n').map(l=>l.trim()).filter(Boolean).map(l => {
-        const [name, amount='', note=''] = l.split('|').map(s=>s.trim());
-        return note ? {name, amount, note} : {name, amount};
-      }),
-      steps: v('steps').split('\n').map(l=>l.trim()).filter(Boolean).map(l => {
-        let timer; const m = l.match(/\[(\d+)\]\s*$/); if (m){ timer = +m[1]; l = l.slice(0, m.index).trim(); }
-        const i = l.search(/[:：]/); const s = i > 0 && i < 40 ? {title:l.slice(0,i).trim(), text:l.slice(i+1).trim()} : {title:'', text:l};
-        if (timer) s.timer = timer; return s;
-      }),
-      tip: v('tip')
-    };
-    const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
-    const ok = await saveRecipe(rec); btn.disabled = false;
-    if (!ok) return;
-    await reload(); toast('บันทึกแล้ว ✨'); go(rec.id);
-  };
-}
-
-// ---------- actions ----------
-function slug(t){ return (t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'').slice(0,40) || 'recipe') + '-' + Date.now().toString(36); }
-async function delRecipe(id){
-  if (!confirm('ลบสูตรนี้ใช่ไหม?')) return;
-  if (!(await removeRecipe(id))) return;
-  await reload(); toast('ลบแล้ว'); go('');
-}
-function clean(r){ const {_local, ...x} = r; return x; }
-function exportJs(){
-  const body = '// สูตรอาหารหลักของเว็บ — แก้ไฟล์นี้แล้ว commit ขึ้น GitHub เพื่อให้ทุกเครื่องเห็น\nwindow.RECIPES = ' + JSON.stringify(allRecipes().map(clean), null, 2) + ';\n';
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([body], {type:'text/javascript'})), download: 'recipes.js' });
-  a.click(); URL.revokeObjectURL(a.href);
-  toast('ได้ recipes.js แล้ว — วางทับใน repo แล้ว commit ได้เลย');
-}
-function copyJson(id){ navigator.clipboard.writeText(JSON.stringify(clean(getRecipe(id)), null, 2)).then(()=>toast('คัดลอกแล้ว 📋')); }
-function startTimer(btn, min){
-  let s = min * 60; btn.disabled = true;
-  const tick = () => {
-    btn.textContent = `⏲ ${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
-    if (s-- <= 0){ clearInterval(iv); btn.textContent = '✅ ครบเวลาแล้ว!'; btn.disabled = false; try{ navigator.vibrate?.([300,150,300]); }catch{} toast('⏰ ครบ ' + min + ' นาทีแล้ว!'); }
-  };
-  tick(); const iv = setInterval(tick, 1000);
-}
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function loadJSON(k){ try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
+function saveJSON(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){ toast('บันทึกในเบราว์เซอร์ไม่ได้: ' + e.message); } }
 function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('show'), 2500); }
+function newDeck(){ return { id: 'd' + Date.now().toString(36), name: 'เด็คใหม่', cards: {} }; }
+function setOf(id){ return id.split('-')[0]; }
+function colorVar(c){ return `var(--c-${(c||'white').toLowerCase()})`; }
+function isEgg(c){ return c.type === 'Digi-Egg'; }
+// เทียบชื่อแบบตัดสัญลักษณ์ทิ้ง (ในเกมเขียน "Imperialdramon: Dragon Mode" แต่ฐานข้อมูลเขียน "Imperialdramon Dragon Mode")
+const norm = s => String(s||"").toLowerCase().replace(/[^a-z0-9]/g, "");
+function owned(c){ return collection[norm(c.name)] ?? 0; }
+function hasColl(){ return Object.keys(collection).length > 0; }
 
-(async () => {
-  $('#app').innerHTML = '<div class="empty">กำลังโหลด... 🍳</div>';
-  if (db) {
-    user = (await db.auth.getSession()).data.session?.user || null;
-    db.auth.onAuthStateChange((_e, s) => { user = s?.user || null; route(); });
+// ---------- โหลดการ์ด ----------
+async function loadCards(){
+  $('#status').textContent = 'กำลังโหลดฐานข้อมูลการ์ด...';
+  try {
+    const r = await fetch(API);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const raw = await r.json();
+    cards = raw.map(c => ({
+      id: c.id, name: c.name, type: c.type, level: c.level, color: c.color, color2: c.color2,
+      cost: c.play_cost, evo: c.evolution_cost, evoColor: c.evolution_color, evoLevel: c.evolution_level,
+      dp: c.dp, form: c.form, attribute: c.attribute,
+      traits: [c.digi_type,c.digi_type2,c.digi_type3,c.digi_type4,c.digi_type5].filter(Boolean),
+      rarity: c.rarity, eff: c.main_effect || '', src: c.source_effect || '', sets: c.set_name || []
+    }));
+    byId = {}; cards.forEach(c => byId[c.id] = c);
+    renderGrid(); renderDeck();
+  } catch(e){
+    $('#status').innerHTML = `โหลดฐานข้อมูลการ์ดไม่สำเร็จ (${esc(e.message)}) <button onclick="loadCards()">ลองใหม่</button>`;
   }
-  await reload();
-  route();
-})();
+}
+
+// ---------- ค้นหา / กรอง ----------
+function resetPage(){ page = 1; renderGrid(); }
+function filtered(){
+  const q = $('#q').value.trim().toLowerCase();
+  const type = $('#fType').value, lvl = $('#fLevel').value, pool = $('#fPool').value, sort = $('#fSort').value;
+  const list = cards.filter(c => {
+    if (pool === 'alysion' && !ALYSION_SETS.includes(setOf(c.id))) return false;
+    if (pool === 'owned' && !owned(c)) return false;
+    if (type && !(c.type === type || (type === 'Digimon' && c.type === 'Dual'))) return false;
+    if (lvl && String(c.level) !== lvl) return false;
+    if (colorFilter.size && !colorFilter.has(c.color) && !colorFilter.has(c.color2)) return false;
+    if (q && !(c.name.toLowerCase().includes(q) || c.id.toLowerCase().startsWith(q)
+        || c.traits.some(t => t.toLowerCase().includes(q)) || c.eff.toLowerCase().includes(q) || c.src.toLowerCase().includes(q))) return false;
+    return true;
+  });
+  const cmpId = (a,b) => a.id.localeCompare(b.id, undefined, {numeric:true});
+  const by = {
+    id: cmpId,
+    name: (a,b) => a.name.localeCompare(b.name) || cmpId(a,b),
+    level: (a,b) => (a.level ?? 99) - (b.level ?? 99) || a.name.localeCompare(b.name),
+    cost: (a,b) => (a.cost ?? 99) - (b.cost ?? 99) || a.name.localeCompare(b.name),
+  }[sort];
+  return list.sort(by);
+}
+function renderChips(){
+  $('#chips').innerHTML = COLORS.map(c =>
+    `<button class="chip ${colorFilter.has(c)?'on':''}" style="background:${colorVar(c)}" title="${c}" onclick="toggleColor('${c}')"></button>`).join('')
+    + (colorFilter.size ? ` <button class="ghost" onclick="colorFilter.clear();renderChips();resetPage()">ล้างสี</button>` : '');
+}
+function toggleColor(c){ colorFilter.has(c) ? colorFilter.delete(c) : colorFilter.add(c); renderChips(); resetPage(); }
+
+function cardTile(c){
+  const n = deck.cards[c.id] || 0, o = owned(c);
+  return `<div class="card" onclick="addCard('${c.id}')" oncontextmenu="event.preventDefault();removeCard('${c.id}')" title="${esc(c.name)} (${c.id}) — คลิกซ้าย=เพิ่ม, คลิกขวา=ลด">
+    <div class="fallback" style="background:${colorVar(c.color)}">${esc(c.name)}<br>${c.id}</div>
+    <img loading="lazy" src="${IMG(c.id)}" alt="${esc(c.name)}" onerror="this.remove()">
+    ${n ? `<span class="indeck">${n}</span>` : ''}
+    ${hasColl() ? `<span class="own ${o?'':'none'}">มี ${o}</span>` : ''}
+    <span class="info" onclick="event.stopPropagation();showCard('${c.id}')">i</span>
+  </div>`;
+}
+function renderGrid(){
+  if (!cards.length) return;
+  const list = filtered();
+  const shown = list.slice(0, page * PAGE);
+  $('#grid').innerHTML = shown.map(cardTile).join('');
+  $('#more').hidden = shown.length >= list.length;
+  $('#status').textContent = `พบ ${list.length} ใบ` + ($('#fPool').value === 'alysion' ? ` (ชุด ${ALYSION_SETS.join(', ')})` : '');
+}
+
+// ---------- เด็ค ----------
+function counts(){
+  let main = 0, egg = 0;
+  for (const [id, n] of Object.entries(deck.cards)){ const c = byId[id]; if (!c) continue; isEgg(c) ? egg += n : main += n; }
+  return { main, egg };
+}
+function addCard(id){
+  const c = byId[id]; if (!c) return;
+  const n = deck.cards[id] || 0, { main, egg } = counts();
+  // กติกา: รหัสเดียวกันไม่เกิน 4 ใบ, main 50, egg ไม่เกิน 5
+  if (n >= 4) return toast('ใส่ได้สูงสุด 4 ใบต่อรหัสการ์ด');
+  if (isEgg(c) && egg >= 5) return toast('Digi-Egg deck เต็มแล้ว (5)');
+  if (!isEgg(c) && main >= 50) return toast('Main deck เต็มแล้ว (50)');
+  deck.cards[id] = n + 1; changed();
+}
+function removeCard(id){
+  if (!deck.cards[id]) return;
+  if (--deck.cards[id] <= 0) delete deck.cards[id];
+  changed();
+}
+function changed(){ saveJSON(LS_CUR, deck); renderDeck(); renderGrid(); }
+
+function deckRows(filterFn){
+  return Object.entries(deck.cards).map(([id,n]) => ({ c: byId[id] || { id, name: id, type: '?', color: 'White' }, n }))
+    .filter(x => filterFn(x.c))
+    .sort((a,b) => (TYPE_ORDER[a.c.type] ?? 9) - (TYPE_ORDER[b.c.type] ?? 9) || (a.c.level ?? 0) - (b.c.level ?? 0) || a.c.name.localeCompare(b.c.name));
+}
+// ต้องใช้กี่ใบต่อชื่อ เทียบกับคอลเลกชัน (นับตามชื่อ เพราะคอลเลกชันจากเกมไม่มีรหัสการ์ด)
+function needByName(){
+  const need = {};
+  for (const [id, n] of Object.entries(deck.cards)){ const c = byId[id]; if (c) need[c.name] = (need[c.name] || 0) + n; }
+  return need;
+}
+function rowHtml({c, n}){
+  const need = needByName()[c.name] || n;
+  const short = hasColl() ? Math.max(0, need - owned(c)) : 0;
+  return `<div class="row">
+    <span class="q">${n}</span>
+    <span style="cursor:pointer" onclick="showCard('${c.id}')"><span class="dot" style="background:${colorVar(c.color)}"></span>${esc(c.name)} <span class="id">${c.id}${c.level?` · Lv${c.level}`:''}</span>
+      ${short ? `<span class="miss">ขาด ${short}</span>` : ''}</span>
+    <button onclick="removeCard('${c.id}')">−</button>
+    <button onclick="addCard('${c.id}')">+</button>
+  </div>`;
+}
+function renderDeck(){
+  const { main, egg } = counts();
+  const eggs = deckRows(isEgg), mains = deckRows(c => !isEgg(c));
+  const lv = {}, colors = {};
+  for (const {c,n} of mains){ if (c.level) lv[c.level] = (lv[c.level]||0) + n; if (c.color) colors[c.color] = (colors[c.color]||0) + n; }
+  const lvKeys = [3,4,5,6,7], maxLv = Math.max(1, ...lvKeys.map(k => lv[k]||0));
+  const typeCount = t => mains.filter(x => x.c.type === t || (t==='Digimon' && x.c.type==='Dual')).reduce((s,x)=>s+x.n,0);
+  const miss = hasColl() ? Object.entries(needByName()).map(([name,n]) => ({ name, n, have: collection[norm(name)] ?? 0 })).filter(x => x.have < x.n) : [];
+  $('#deck').innerHTML = `
+    <div class="head"><input id="deckName" value="${esc(deck.name)}" onchange="deck.name=this.value;saveJSON(LS_CUR,deck)"></div>
+    <div class="counts">
+      <span>Main <b class="${main!==50?'bad':''}">${main}/50</b></span>
+      <span>Egg <b class="${egg>5?'bad':''}">${egg}/5</b></span>
+      <span>Digimon <b>${typeCount('Digimon')}</b></span><span>Tamer <b>${typeCount('Tamer')}</b></span><span>Option <b>${typeCount('Option')}</b></span>
+    </div>
+    <div class="curve">${lvKeys.map(k => `<div style="height:${(lv[k]||0)/maxLv*100}%"><span>${lv[k]||''}</span></div>`).join('')}</div>
+    <div class="curvelab">${lvKeys.map(k => `<span>Lv${k}</span>`).join('')}</div>
+    <div class="counts">${Object.entries(colors).map(([c,n]) => `<span><span class="dot" style="background:${colorVar(c)}"></span>${c} ${n}</span>`).join('')}</div>
+    ${eggs.length ? `<div class="sec">Digi-Egg (${egg})</div>${eggs.map(rowHtml).join('')}` : ''}
+    ${mains.length ? `<div class="sec">Main (${main})</div>${mains.map(rowHtml).join('')}` : ''}
+    ${!eggs.length && !mains.length ? `<p class="hint">คลิกการ์ดทางซ้ายเพื่อเพิ่มลงเด็ค · คลิกขวาเพื่อลด · กด i ดูเอฟเฟกต์</p>` : ''}
+    ${miss.length ? `<div class="missing"><b>ขาดจากคอลเลกชัน ${miss.reduce((s,x)=>s+x.n-x.have,0)} ใบ:</b><br>${miss.map(x => `${esc(x.name)} ×${x.n-x.have}`).join(', ')}</div>`
+      : (hasColl() && main+egg ? `<div class="missing">✅ คอลเลกชันมีครบทุกใบ</div>` : '')}
+    <div class="actions">
+      <button class="primary" onclick="saveDeck()">💾 บันทึก</button>
+      <button onclick="openExport()">⬆ Export</button>
+      <button onclick="openImport()">⬇ Import</button>
+      <button class="ghost" onclick="if(confirm('เริ่มเด็คใหม่? (ถ้ายังไม่กดบันทึก เด็คนี้จะหาย)')){deck=newDeck();changed()}">+ เด็คใหม่</button>
+      <button class="ghost danger" onclick="if(confirm('ล้างการ์ดทั้งหมดในเด็คนี้?')){deck.cards={};changed()}">ล้าง</button>
+    </div>`;
+}
+
+// ---------- รายละเอียดการ์ด ----------
+function showCard(id){
+  const c = byId[id]; if (!c) return;
+  dlg.innerHTML = `<div class="detail">
+      <div><img src="${IMG(c.id)}" alt="${esc(c.name)}" onerror="this.remove()"></div>
+      <div>
+        <h3>${esc(c.name)}</h3>
+        <div class="meta">${c.id} · ${c.type}${c.level?` · Lv${c.level}`:''} · ${c.color}${c.color2?'/'+c.color2:''} · ${c.rarity||''}</div>
+        <div class="meta">${c.cost!=null?`Play cost ${c.cost}`:''}${c.evo!=null?` · Digivolve ${c.evo} จาก Lv${c.evoLevel} ${c.evoColor}`:''}${c.dp?` · ${c.dp} DP`:''}</div>
+        <div class="meta">${[c.form,c.attribute,...c.traits].filter(Boolean).map(esc).join(' / ')}</div>
+        ${c.eff ? `<div class="eff">${esc(c.eff)}</div>` : ''}
+        ${c.src ? `<div class="eff"><b>Inherited / Security:</b> ${esc(c.src)}</div>` : ''}
+        ${hasColl() ? `<p>ในคอลเลกชัน: <b>${owned(c)}</b> ใบ (รวมทุกแบบที่ชื่อเดียวกัน)</p>` : ''}
+        <div class="actions">
+          <button onclick="removeCard('${c.id}');showCard('${c.id}')">−</button>
+          <b style="align-self:center">ในเด็ค ${deck.cards[c.id]||0}</b>
+          <button onclick="addCard('${c.id}');showCard('${c.id}')">+</button>
+          <button class="ghost" onclick="dlg.close()">ปิด</button>
+        </div>
+      </div></div>`;
+  if (!dlg.open) dlg.showModal();
+}
+
+// ---------- Export / Import (รูปแบบ "4 Name BT3-031") ----------
+function deckText(){
+  const line = ({c,n}) => `${n} ${c.name} ${c.id}`;
+  return `// ${deck.name}\n// Digi-Egg\n${deckRows(isEgg).map(line).join('\n')}\n// Main\n${deckRows(c=>!isEgg(c)).map(line).join('\n')}\n`;
+}
+function openExport(){
+  dlg.innerHTML = `<h3>Export เด็ค</h3><textarea id="exp" readonly>${esc(deckText())}</textarea>
+    <div class="actions"><button class="primary" onclick="navigator.clipboard.writeText($('#exp').value).then(()=>toast('คัดลอกแล้ว'))">คัดลอก</button>
+    <button class="ghost" onclick="dlg.close()">ปิด</button></div>`;
+  dlg.showModal();
+}
+function openImport(){
+  dlg.innerHTML = `<h3>Import เด็ค</h3>
+    <p class="hint">วางรายการการ์ดบรรทัดละใบ เช่น <code>4 Imperialdramon Dragon Mode BT3-031</code> หรือ <code>BT3-031 x4</code> — อ่านจากรหัสการ์ดเป็นหลัก</p>
+    <textarea id="imp" placeholder="4 DemiVeemon BT3-002&#10;4 Veemon BT3-021"></textarea>
+    <div class="actions"><button class="primary" onclick="doImport()">นำเข้า (แทนการ์ดในเด็คปัจจุบัน)</button><button class="ghost" onclick="dlg.close()">ยกเลิก</button></div>`;
+  dlg.showModal();
+}
+function doImport(){
+  const res = {}, bad = [];
+  for (const line of $('#imp').value.split(/\r?\n/)){
+    const t = line.trim(); if (!t || t.startsWith('//') || t.startsWith('#')) continue;
+    const idm = t.match(/\b([A-Z]{1,4}\d{0,2}-\d{2,3})\b/i);
+    const nm = t.match(/^(\d+)\s*x?\s/i) || t.match(/[x×]\s*(\d+)\s*$/i);
+    const id = idm && idm[1].toUpperCase();
+    if (!id || !byId[id]){ bad.push(t); continue; }
+    res[id] = Math.min(4, (res[id] || 0) + (nm ? +nm[1] : 1));
+  }
+  deck.cards = res; changed(); dlg.close();
+  toast(bad.length ? `นำเข้าแล้ว — อ่านไม่ได้ ${bad.length} บรรทัด (ดูใน console)` : 'นำเข้าแล้ว');
+  if (bad.length) console.warn('Import: unreadable lines', bad);
+}
+
+// ---------- คอลเลกชัน (CSV ที่มีคอลัมน์ name, count) ----------
+function openCollection(){
+  const n = Object.keys(collection).length, total = Object.values(collection).reduce((s,x)=>s+x,0);
+  dlg.innerHTML = `<h3>คอลเลกชันของฉัน</h3>
+    <p>${n ? `มี ${n} ชื่อการ์ด รวม ${total} ใบ` : 'ยังไม่ได้นำเข้า'}</p>
+    <p class="hint">เลือกไฟล์ CSV ที่มีคอลัมน์ <code>name</code> และ <code>count</code> (เช่น cards.csv ที่ export จากเกม) — นับรวมตามชื่อการ์ด เก็บไว้ในเบราว์เซอร์นี้เท่านั้น</p>
+    <input type="file" id="csvf" accept=".csv,text/csv">
+    <div class="actions"><button class="primary" onclick="importCsv()">นำเข้า</button>
+    ${n ? `<button class="ghost danger" onclick="clearCollection()">ล้างคอลเลกชัน</button>` : ''}
+    <button class="ghost" onclick="dlg.close()">ปิด</button></div>`;
+  dlg.showModal();
+}
+function clearCollection(){ collection = {}; saveJSON(LS_COLL, collection); dlg.close(); renderGrid(); renderDeck(); }
+function parseCsvLine(l){ const out = []; let cur = '', q = false;
+  for (const ch of l){ if (ch === '"') q = !q; else if (ch === ',' && !q){ out.push(cur); cur = ''; } else cur += ch; }
+  out.push(cur); return out.map(s => s.trim()); }
+async function importCsv(){
+  const f = $('#csvf').files[0]; if (!f) return toast('เลือกไฟล์ก่อน');
+  const lines = (await f.text()).split(/\r?\n/).filter(Boolean);
+  const head = parseCsvLine(lines[0].replace(/^﻿/, '')).map(s => s.toLowerCase());
+  const iN = head.indexOf('name'), iC = head.indexOf('count');
+  if (iN < 0 || iC < 0) return toast('ไม่พบคอลัมน์ name / count');
+  const coll = {};
+  for (const l of lines.slice(1)){ const r = parseCsvLine(l); const k = norm(r[iN]); if (k) coll[k] = (coll[k] || 0) + (parseInt(r[iC]) || 0); }
+  collection = coll; saveJSON(LS_COLL, coll); dlg.close(); renderGrid(); renderDeck();
+  const names = new Set(cards.map(c => norm(c.name)));
+  const unknown = Object.keys(coll).filter(k => !names.has(k));
+  toast(`นำเข้า ${Object.keys(coll).length} ชื่อ` + (unknown.length ? ` (ไม่พบในฐานข้อมูล ${unknown.length} ชื่อ ดูใน console)` : ''));
+  if (unknown.length) console.warn('Collection names not found in card DB:', unknown);
+}
+
+// ---------- บันทึกเด็ค: Supabase (ถ้าตั้งค่าและสร้างตาราง decks แล้ว) ไม่งั้นเก็บในเบราว์เซอร์ ----------
+async function initDb(){
+  if (!db) return renderAuth();
+  try {
+    const { data } = await db.auth.getSession(); user = data.session?.user || null;
+    db.auth.onAuthStateChange((_e, s) => { user = s?.user || null; renderAuth(); });
+    const { error } = await db.from('decks').select('id').limit(1);
+    dbOk = !error;
+    if (error) console.warn('Supabase: ตาราง decks ยังไม่พร้อม ใช้ localStorage แทน —', error.message);
+  } catch(e){ console.warn('Supabase error', e); }
+  renderAuth();
+}
+function useDb(){ return db && dbOk && user; }
+function renderAuth(){
+  $('#auth').innerHTML = !db || !dbOk ? `<span class="hint">บันทึกในเบราว์เซอร์นี้</span>`
+    : user ? `<span class="hint">☁ ${esc(user.email)}</span> <button class="ghost" onclick="db.auth.signOut()">ออก</button>`
+    : `<button class="ghost" onclick="openLogin()">🔐 เข้าสู่ระบบ (sync)</button>`;
+}
+function openLogin(){
+  dlg.innerHTML = `<h3>เข้าสู่ระบบ Supabase</h3>
+    <form onsubmit="event.preventDefault();login()" style="display:grid;gap:8px">
+      <input id="em" type="email" placeholder="อีเมล" required><input id="pw" type="password" placeholder="รหัสผ่าน" required>
+      <div class="actions"><button class="primary">เข้าสู่ระบบ</button><button type="button" class="ghost" onclick="dlg.close()">ยกเลิก</button></div></form>`;
+  dlg.showModal();
+}
+async function login(){
+  const { error } = await db.auth.signInWithPassword({ email: $('#em').value, password: $('#pw').value });
+  if (error) return toast(error.message);
+  dlg.close(); toast('เข้าสู่ระบบแล้ว');
+}
+async function listDecks(){
+  if (useDb()){
+    const { data, error } = await db.from('decks').select('*').order('updated_at', { ascending: false });
+    if (error){ toast(error.message); return []; }
+    return data.map(r => ({ ...r.data, id: r.id }));
+  }
+  return Object.values(loadJSON(LS_DECKS) || {}).sort((a,b) => (b.updated||0) - (a.updated||0));
+}
+async function saveDeck(){
+  deck.name = $('#deckName').value.trim() || 'ไม่มีชื่อ';
+  if (useDb()){
+    const { error } = await db.from('decks').upsert({ id: deck.id, data: deck, updated_at: new Date().toISOString() });
+    if (error) return toast('บันทึกไม่ได้: ' + error.message);
+  } else {
+    const all = loadJSON(LS_DECKS) || {}; all[deck.id] = { ...deck, updated: Date.now() }; saveJSON(LS_DECKS, all);
+  }
+  saveJSON(LS_CUR, deck); toast('บันทึกแล้ว 💾');
+}
+async function deleteDeck(id){
+  if (!confirm('ลบเด็คนี้?')) return;
+  if (useDb()){ const { error } = await db.from('decks').delete().eq('id', id); if (error) return toast(error.message); }
+  else { const all = loadJSON(LS_DECKS) || {}; delete all[id]; saveJSON(LS_DECKS, all); }
+  openDecks();
+}
+let savedDecks = [];
+async function openDecks(){
+  savedDecks = await listDecks();
+  dlg.innerHTML = `<h3>เด็คที่บันทึกไว้ ${useDb() ? '(Supabase)' : '(เบราว์เซอร์นี้)'}</h3>
+    ${savedDecks.length ? `<ul class="decklist">${savedDecks.map((d,i) => {
+      const n = Object.values(d.cards||{}).reduce((s,x)=>s+x,0);
+      return `<li><span onclick="loadDeck(${i})"><b>${esc(d.name)}</b> <span class="hint">${n} ใบ</span></span>
+        <button class="ghost danger" onclick="deleteDeck('${esc(d.id)}')">ลบ</button></li>`; }).join('')}</ul>`
+      : '<p class="hint">ยังไม่มีเด็คที่บันทึก</p>'}
+    <div class="actions"><button class="ghost" onclick="dlg.close()">ปิด</button></div>`;
+  if (!dlg.open) dlg.showModal();
+}
+function loadDeck(i){ deck = JSON.parse(JSON.stringify(savedDecks[i])); changed(); dlg.close(); toast('เปิดเด็ค ' + deck.name); }
+
+const dlg = $('#dlg');
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+renderChips(); renderDeck(); initDb(); loadCards();
 </script>
 </body>
 </html>
