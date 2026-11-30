@@ -1,4 +1,4 @@
--- รันใน Supabase → SQL Editor ครั้งเดียว (ไม่บังคับ — ถ้าไม่ทำ เว็บจะเก็บเด็คในเบราว์เซอร์แทน)
+-- รันใน Supabase → SQL Editor (รันซ้ำได้) — ถ้าไม่ทำ เว็บจะเก็บเด็คในเบราว์เซอร์และดึงการ์ดจาก API แทน
 create table if not exists public.decks (
   id          text primary key,
   data        jsonb not null,
@@ -8,12 +8,16 @@ create table if not exists public.decks (
 alter table public.decks enable row level security;
 
 -- อ่าน/เขียน/ลบ ได้เฉพาะคนที่ล็อกอิน (เด็คส่วนตัว)
+drop policy if exists "auth read" on public.decks;
 create policy "auth read" on public.decks
   for select to authenticated using (true);
+drop policy if exists "auth insert" on public.decks;
 create policy "auth insert" on public.decks
   for insert to authenticated with check (true);
+drop policy if exists "auth update" on public.decks;
 create policy "auth update" on public.decks
   for update to authenticated using (true) with check (true);
+drop policy if exists "auth delete" on public.decks;
 create policy "auth delete" on public.decks
   for delete to authenticated using (true);
 
@@ -38,7 +42,17 @@ alter table public.card_sets enable row level security;
 alter table public.cards enable row level security;
 
 -- ข้อมูลการ์ดเป็นข้อมูลสาธารณะ ใครก็อ่านได้ / แก้ได้เฉพาะคนที่ล็อกอิน
+drop policy if exists "public read" on public.card_sets;
 create policy "public read" on public.card_sets for select using (true);
-create policy "auth write"  on public.card_sets for all to authenticated using (true) with check (true);
+drop policy if exists "auth write" on public.card_sets;
+create policy "auth write" on public.card_sets for all to authenticated using (true) with check (true);
+drop policy if exists "public read" on public.cards;
 create policy "public read" on public.cards for select using (true);
-create policy "auth write"  on public.cards for all to authenticated using (true) with check (true);
+drop policy if exists "auth write" on public.cards;
+create policy "auth write" on public.cards for all to authenticated using (true) with check (true);
+
+-- สิทธิ์ระดับตาราง (โปรเจกต์ Supabase ใหม่ๆ ไม่ให้สิทธิ์ anon/authenticated อัตโนมัติ) — RLS ข้างบนยังคุมอีกชั้น
+grant select on public.cards, public.card_sets to anon, authenticated;
+grant insert, update, delete on public.cards, public.card_sets to authenticated;
+grant select, insert, update, delete on public.decks to authenticated;
+grant select on public.decks to anon;  -- ให้เว็บเช็กว่ามีตารางได้ตอนยังไม่ล็อกอิน (RLS ไม่คืนแถวให้ anon)
