@@ -190,7 +190,7 @@ async function fetchDbCards(){
   for (let from = 0; ; from += 1000){
     const { data, error } = await db.from('cards').select('data').order('id').range(from, from + 999);
     if (error) throw error;
-    out.push(...data.map(r => r.data));
+    out.push(...data.map(r => ({ ...r.data, db: true })));
     if (data.length < 1000) return out;
   }
 }
@@ -222,7 +222,7 @@ function filtered(){
   const q = $('#q').value.trim().toLowerCase();
   const type = $('#fType').value, lvl = $('#fLevel').value, pool = $('#fPool').value, sort = $('#fSort').value;
   const list = cards.filter(c => {
-    if (pool === 'alysion' && !c.manual && !ALYSION_SETS.includes(setOf(c.id))) return false;
+    if (pool === 'alysion' && !c.db && !c.manual && !ALYSION_SETS.includes(setOf(c.id))) return false;
     if (pool === 'owned' && !owned(c)) return false;
     if (type && !(c.type === type || (type === 'Digimon' && c.type === 'Dual'))) return false;
     if (lvl && String(c.level) !== lvl) return false;
@@ -465,33 +465,35 @@ function openSets(){
         ${user ? `<button class="ghost" onclick="syncSets(['${esc(s.code)}'])">ดึงใหม่</button><button class="ghost danger" onclick="removeSet('${esc(s.code)}')">ลบ</button>` : ''}</li>`).join('')}</ul>`
       : `<p class="hint">ยังไม่มีชุดในฐานข้อมูล — ตอนนี้เว็บดึงจาก digimoncard.io โดยตรง</p>`}
     ${user ? `<p>เพิ่มชุดที่เข้าเกมแล้ว (คั่นด้วยจุลภาคหรือเว้นวรรค):</p>
-      <input id="setIn" style="width:100%" placeholder="เช่น BT5, ST7" value="${dbSets.length ? '' : esc(ALYSION_SETS.join(', '))}">
-      <p class="hint">กดแล้วเว็บจะดึงการ์ดของชุดนั้นจาก digimoncard.io มาบันทึกลงตาราง <code>cards</code> — ถ้ามีอยู่แล้วจะอัปเดตเป็นข้อมูลล่าสุด</p>
+      <input id="setIn" style="width:100%" placeholder="เช่น BT5, ST7 หรือรหัสการ์ดรายใบ P-001, BT8-032" value="${dbSets.length ? '' : esc(ALYSION_SETS.join(', '))}">
+      <p class="hint">ใส่รหัสชุดเพื่อดึงทั้งชุด หรือรหัสการ์ดเพื่อดึงเฉพาะใบนั้น (เช่นโปรโม) จาก digimoncard.io มาบันทึกลงตาราง <code>cards</code> — ถ้ามีอยู่แล้วจะอัปเดตเป็นข้อมูลล่าสุด</p>
       <div class="actions"><button class="primary" onclick="syncSets(parseCodes($('#setIn').value))">ดึงและบันทึก</button>
-        ${dbSets.length ? `<button onclick="syncSets(dbSets.map(s=>s.code))">อัปเดตทุกชุด</button>` : ''}
+        ${dbSets.length ? `<button onclick="syncSets(dbSets.map(s=>s.code), true)">อัปเดตทุกชุด</button>` : ''}
         <button class="ghost" onclick="dlg.close()">ปิด</button></div>`
     : `<p class="hint">ต้องเข้าสู่ระบบก่อนถึงจะเพิ่ม/อัปเดตชุดได้</p><div class="actions"><button onclick="openLogin()">🔐 เข้าสู่ระบบ</button><button class="ghost" onclick="dlg.close()">ปิด</button></div>`}`;
   if (!dlg.open) dlg.showModal();
 }
-async function syncSets(codes){
-  if (!codes.length) return toast('กรอกรหัสชุดก่อน');
+// codes: รหัสชุด (BT5) หรือรหัสการ์ดรายใบ (P-001) ปนกันได้ · all=true จะอัปเดตการ์ดรายใบที่มีในฐานข้อมูลด้วย
+async function syncSets(input, all = false){
+  if (!input.length) return toast('กรอกรหัสชุดหรือรหัสการ์ดก่อน');
+  const codes = input.filter(x => !x.includes('-')), ids = input.filter(x => x.includes('-'));
   toast('กำลังดึงข้อมูลการ์ด...');
   try {
-    const found = (await fetchApi()).filter(c => codes.includes(setOf(c.id)));
-    const empty = codes.filter(code => !found.some(c => setOf(c.id) === code));
+    const found = (await fetchApi()).filter(c => codes.includes(setOf(c.id)) || ids.includes(c.id) || (all && byId[c.id]?.db));
+    const empty = input.filter(x => x.includes('-') ? !found.some(c => c.id === x) : !found.some(c => setOf(c.id) === x));
     const now = new Date().toISOString();
     const rows = found.map(c => ({ id: c.id, set_code: setOf(c.id), source: 'api', data: c, updated_at: now }));
     for (let i = 0; i < rows.length; i += 500){
       const { error } = await db.from('cards').upsert(rows.slice(i, i + 500));
       if (error) throw error;
     }
-    const okCodes = codes.filter(c => !empty.includes(c));
+    const okCodes = codes.filter(c => !empty.includes(c));  // เฉพาะรหัสชุด (การ์ดรายใบไม่ลง card_sets)
     if (okCodes.length){
       const { error } = await db.from('card_sets').upsert(okCodes.map(code => ({ code })), { ignoreDuplicates: true });
       if (error) throw error;
     }
     await loadSets(); await loadCards();
-    toast(`บันทึก ${rows.length} ใบ จาก ${okCodes.join(', ') || '-'}` + (empty.length ? ` · ไม่พบชุด ${empty.join(', ')}` : ''));
+    toast(`บันทึก ${rows.length} ใบ` + (empty.length ? ` · ไม่พบ ${empty.join(', ')}` : ''));
     openSets();
   } catch(e){ toast('ดึง/บันทึกไม่สำเร็จ: ' + e.message); console.error(e); }
 }
