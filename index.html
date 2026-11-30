@@ -91,6 +91,7 @@
   <div class="bar">
     <div class="logo">🃏 Digimon Deck Builder</div>
     <span id="auth"></span>
+    <button onclick="openSets()">🗂 ชุดการ์ด</button>
     <button onclick="openDecks()">📂 เด็คที่บันทึก</button>
     <button onclick="openCollection()">📦 คอลเลกชัน</button>
   </div>
@@ -106,7 +107,7 @@
       <select id="fLevel" onchange="resetPage()">
         <option value="">ทุกเลเวล</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option>
       </select>
-      <select id="fPool" onchange="resetPage()" title="กรองตามชุดการ์ด">
+      <select id="fPool" onchange="resetPage();ensureAllCards()" title="กรองตามชุดการ์ด">
         <option value="alysion">ชุดที่มีใน Alysion</option>
         <option value="all">การ์ดทั้งหมด (TCG)</option>
         <option value="owned">เฉพาะที่มีในคอลเลกชัน</option>
@@ -135,8 +136,9 @@
 const API = 'https://digimoncard.io/api-public/search?series=Digimon%20Card%20Game';
 const IMG = id => `https://images.digimoncard.io/images/cards/${id}.webp`;
 const CFG = window.APP_CONFIG || {};
-// ชุดการ์ดที่มีในเกม Alysion (แก้ใน config.js เมื่อเกมออกชุดใหม่)
-const ALYSION_SETS = CFG.ALYSION_SETS || ['BT1','BT2','BT3','BT4','ST1','ST2','ST3','ST4','ST5','ST6'];
+// ชุดการ์ดที่มีในเกม Alysion — ถ้ามีตาราง card_sets ใน Supabase จะใช้รายการจากตารางแทน
+let ALYSION_SETS = CFG.ALYSION_SETS || ['BT1','BT2','BT3','BT4','ST1','ST2','ST3','ST4','ST5','ST6'];
+let cardDbOk = false, dbSets = [];
 const COLORS = ['Red','Blue','Yellow','Green','Black','Purple','White'];
 const TYPE_ORDER = {'Digi-Egg':0,'Digimon':1,'Dual':1,'Tamer':2,'Option':3};
 const PAGE = 60;
@@ -165,24 +167,53 @@ function owned(c){ return collection[norm(c.name)] ?? 0; }
 function hasColl(){ return Object.keys(collection).length > 0; }
 
 // ---------- โหลดการ์ด ----------
+// ลำดับ: ตาราง cards ใน Supabase (การ์ดที่มีใน Alysion) → ถ้าไม่มี ดึงจาก API ของ digimoncard.io
+// ตัวเลือก "การ์ดทั้งหมด (TCG)" จะดึง API เพิ่มเมื่อเลือก แล้วรวมกัน (ข้อมูลใน Supabase มาก่อน)
+let cardSource = '', apiLoaded = false, apiCache = null;
+function mapApiCard(c){
+  return {
+    id: c.id, name: c.name, type: c.type, level: c.level, color: c.color, color2: c.color2,
+    cost: c.play_cost, evo: c.evolution_cost, evoColor: c.evolution_color, evoLevel: c.evolution_level,
+    dp: c.dp, form: c.form, attribute: c.attribute,
+    traits: [c.digi_type,c.digi_type2,c.digi_type3,c.digi_type4,c.digi_type5].filter(Boolean),
+    rarity: c.rarity, eff: c.main_effect || '', src: c.source_effect || '', sets: c.set_name || []
+  };
+}
+async function fetchApi(){
+  if (apiCache) return apiCache;
+  const r = await fetch(API);
+  if (!r.ok) throw new Error('digimoncard.io HTTP ' + r.status);
+  return apiCache = (await r.json()).map(mapApiCard);
+}
+async function fetchDbCards(){
+  const out = [];
+  for (let from = 0; ; from += 1000){
+    const { data, error } = await db.from('cards').select('data').order('id').range(from, from + 999);
+    if (error) throw error;
+    out.push(...data.map(r => r.data));
+    if (data.length < 1000) return out;
+  }
+}
+function setCards(list){ cards = list; byId = {}; cards.forEach(c => byId[c.id] = c); renderGrid(); renderDeck(); }
 async function loadCards(){
   $('#status').textContent = 'กำลังโหลดฐานข้อมูลการ์ด...';
   try {
-    const r = await fetch(API);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const raw = await r.json();
-    cards = raw.map(c => ({
-      id: c.id, name: c.name, type: c.type, level: c.level, color: c.color, color2: c.color2,
-      cost: c.play_cost, evo: c.evolution_cost, evoColor: c.evolution_color, evoLevel: c.evolution_level,
-      dp: c.dp, form: c.form, attribute: c.attribute,
-      traits: [c.digi_type,c.digi_type2,c.digi_type3,c.digi_type4,c.digi_type5].filter(Boolean),
-      rarity: c.rarity, eff: c.main_effect || '', src: c.source_effect || '', sets: c.set_name || []
-    }));
-    byId = {}; cards.forEach(c => byId[c.id] = c);
-    renderGrid(); renderDeck();
+    if (cardDbOk){
+      const list = await fetchDbCards();
+      if (list.length){ cardSource = 'db'; apiLoaded = false; return setCards(list); }
+    }
+    cardSource = 'api'; setCards(await fetchApi()); apiLoaded = true;
   } catch(e){
     $('#status').innerHTML = `โหลดฐานข้อมูลการ์ดไม่สำเร็จ (${esc(e.message)}) <button onclick="loadCards()">ลองใหม่</button>`;
   }
+}
+async function ensureAllCards(){
+  if (apiLoaded || $('#fPool').value !== 'all') return;
+  $('#status').textContent = 'กำลังโหลดการ์ดทั้งหมดจาก digimoncard.io...';
+  try {
+    const extra = (await fetchApi()).filter(c => !byId[c.id]);
+    apiLoaded = true; setCards(cards.concat(extra));
+  } catch(e){ toast('โหลดการ์ดทั้งหมดไม่ได้: ' + e.message); }
 }
 
 // ---------- ค้นหา / กรอง ----------
@@ -191,7 +222,7 @@ function filtered(){
   const q = $('#q').value.trim().toLowerCase();
   const type = $('#fType').value, lvl = $('#fLevel').value, pool = $('#fPool').value, sort = $('#fSort').value;
   const list = cards.filter(c => {
-    if (pool === 'alysion' && !ALYSION_SETS.includes(setOf(c.id))) return false;
+    if (pool === 'alysion' && !c.manual && !ALYSION_SETS.includes(setOf(c.id))) return false;
     if (pool === 'owned' && !owned(c)) return false;
     if (type && !(c.type === type || (type === 'Digimon' && c.type === 'Dual'))) return false;
     if (lvl && String(c.level) !== lvl) return false;
@@ -232,7 +263,8 @@ function renderGrid(){
   const shown = list.slice(0, page * PAGE);
   $('#grid').innerHTML = shown.map(cardTile).join('');
   $('#more').hidden = shown.length >= list.length;
-  $('#status').textContent = `พบ ${list.length} ใบ` + ($('#fPool').value === 'alysion' ? ` (ชุด ${ALYSION_SETS.join(', ')})` : '');
+  $('#status').textContent = `พบ ${list.length} ใบ` + ($('#fPool').value === 'alysion' ? ` (ชุด ${ALYSION_SETS.join(', ')})` : '')
+    + (cardSource === 'db' ? ' · ข้อมูลจาก Supabase' : ' · ข้อมูลจาก digimoncard.io');
 }
 
 // ---------- เด็ค ----------
@@ -407,8 +439,68 @@ async function initDb(){
     const { error } = await db.from('decks').select('id').limit(1);
     dbOk = !error;
     if (error) console.warn('Supabase: ตาราง decks ยังไม่พร้อม ใช้ localStorage แทน —', error.message);
+    await loadSets();
   } catch(e){ console.warn('Supabase error', e); }
   renderAuth();
+}
+async function loadSets(){
+  const { data, error } = await db.from('card_sets').select('*').order('code');
+  cardDbOk = !error;
+  if (error) return console.warn('Supabase: ตาราง cards/card_sets ยังไม่พร้อม ใช้ API แทน —', error.message);
+  dbSets = data;
+  if (data.length) ALYSION_SETS = data.map(s => s.code);
+}
+
+// ---------- จัดการชุดการ์ดใน Supabase: กรอกรหัสชุด → ดึงจาก digimoncard.io → บันทึกลงตาราง cards ----------
+const parseCodes = s => [...new Set(s.toUpperCase().split(/[\s,]+/).filter(Boolean))];
+function openSets(){
+  if (!cardDbOk){
+    dlg.innerHTML = `<h3>ฐานข้อมูลการ์ด</h3><p>ยังไม่มีตาราง <code>cards</code> / <code>card_sets</code> ใน Supabase — รัน <code>setup.sql</code> ใน SQL Editor ก่อน แล้วรีเฟรชหน้าเว็บ</p>
+      <div class="actions"><button class="ghost" onclick="dlg.close()">ปิด</button></div>`;
+    return dlg.showModal();
+  }
+  const per = {}; if (cardSource === 'db') cards.forEach(c => { per[setOf(c.id)] = (per[setOf(c.id)] || 0) + 1; });
+  dlg.innerHTML = `<h3>ฐานข้อมูลการ์ด (Supabase)</h3>
+    ${dbSets.length ? `<ul class="decklist">${dbSets.map(s => `<li><span><b>${esc(s.code)}</b> <span class="hint">${per[s.code] || 0} ใบ · เพิ่มเมื่อ ${new Date(s.added_at).toLocaleDateString('th-TH')}</span></span>
+        ${user ? `<button class="ghost" onclick="syncSets(['${esc(s.code)}'])">ดึงใหม่</button><button class="ghost danger" onclick="removeSet('${esc(s.code)}')">ลบ</button>` : ''}</li>`).join('')}</ul>`
+      : `<p class="hint">ยังไม่มีชุดในฐานข้อมูล — ตอนนี้เว็บดึงจาก digimoncard.io โดยตรง</p>`}
+    ${user ? `<p>เพิ่มชุดที่เข้าเกมแล้ว (คั่นด้วยจุลภาคหรือเว้นวรรค):</p>
+      <input id="setIn" style="width:100%" placeholder="เช่น BT5, ST7" value="${dbSets.length ? '' : esc(ALYSION_SETS.join(', '))}">
+      <p class="hint">กดแล้วเว็บจะดึงการ์ดของชุดนั้นจาก digimoncard.io มาบันทึกลงตาราง <code>cards</code> — ถ้ามีอยู่แล้วจะอัปเดตเป็นข้อมูลล่าสุด</p>
+      <div class="actions"><button class="primary" onclick="syncSets(parseCodes($('#setIn').value))">ดึงและบันทึก</button>
+        ${dbSets.length ? `<button onclick="syncSets(dbSets.map(s=>s.code))">อัปเดตทุกชุด</button>` : ''}
+        <button class="ghost" onclick="dlg.close()">ปิด</button></div>`
+    : `<p class="hint">ต้องเข้าสู่ระบบก่อนถึงจะเพิ่ม/อัปเดตชุดได้</p><div class="actions"><button onclick="openLogin()">🔐 เข้าสู่ระบบ</button><button class="ghost" onclick="dlg.close()">ปิด</button></div>`}`;
+  if (!dlg.open) dlg.showModal();
+}
+async function syncSets(codes){
+  if (!codes.length) return toast('กรอกรหัสชุดก่อน');
+  toast('กำลังดึงข้อมูลการ์ด...');
+  try {
+    const found = (await fetchApi()).filter(c => codes.includes(setOf(c.id)));
+    const empty = codes.filter(code => !found.some(c => setOf(c.id) === code));
+    const now = new Date().toISOString();
+    const rows = found.map(c => ({ id: c.id, set_code: setOf(c.id), source: 'api', data: c, updated_at: now }));
+    for (let i = 0; i < rows.length; i += 500){
+      const { error } = await db.from('cards').upsert(rows.slice(i, i + 500));
+      if (error) throw error;
+    }
+    const okCodes = codes.filter(c => !empty.includes(c));
+    if (okCodes.length){
+      const { error } = await db.from('card_sets').upsert(okCodes.map(code => ({ code })), { ignoreDuplicates: true });
+      if (error) throw error;
+    }
+    await loadSets(); await loadCards();
+    toast(`บันทึก ${rows.length} ใบ จาก ${okCodes.join(', ') || '-'}` + (empty.length ? ` · ไม่พบชุด ${empty.join(', ')}` : ''));
+    openSets();
+  } catch(e){ toast('ดึง/บันทึกไม่สำเร็จ: ' + e.message); console.error(e); }
+}
+async function removeSet(code){
+  if (!confirm(`ลบชุด ${code} และการ์ดทั้งหมดของชุดนี้ออกจากฐานข้อมูล?`)) return;
+  let r = await db.from('cards').delete().eq('set_code', code);
+  if (!r.error) r = await db.from('card_sets').delete().eq('code', code);
+  if (r.error) return toast(r.error.message);
+  await loadSets(); await loadCards(); openSets(); toast('ลบชุด ' + code + ' แล้ว');
 }
 function useDb(){ return db && dbOk && user; }
 function renderAuth(){
@@ -468,7 +560,7 @@ function loadDeck(i){ deck = JSON.parse(JSON.stringify(savedDecks[i])); changed(
 
 const dlg = $('#dlg');
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
-renderChips(); renderDeck(); initDb(); loadCards();
+renderChips(); renderDeck(); initDb().then(loadCards);
 </script>
 </body>
 </html>
